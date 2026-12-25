@@ -1,0 +1,44 @@
+# Grimoire
+
+A notebook that checks what you write. The AI finds wrong facts, fixes spelling, and helps shape rough notes.
+
+- **Check** the text you select, or switch on **Auto-correct** to have each paragraph checked when you pause typing.
+  Spelling and grammar are fixed at once (Ctrl+Z undoes it); wrong facts turn red and wait for your click. Amber means
+  it can't be confirmed. Correct text turns green for a moment, then the colour fades.
+- **Summarise, Rewrite, Expand** and **Prettify** work on the selection or the whole note, always with a preview.
+- Organise notes with folders, tags, pins and search. Deleted notes stay in Trash for 30 days.
+- Settings cover theme, accent colour, font, text size, page width, line spacing, formatting buttons, rewrite tone,
+  summary length and the auto-correct delay.
+- Export to Markdown, PDF (through the print window) or the clipboard.
+
+Press **Ctrl+K** to find any note, command or shortcut.
+
+## Start
+
+1. Copy `.env.example` to `.env` and add a Google Gemini or Anthropic API key. Gemini is used if both are set.
+2. Run `start.cmd` and open http://127.0.0.1:8000.
+
+Needs Python 3.10+ and Node 20.19+. The model is set by `GEMINI_MODEL` or `CLAUDE_MODEL` in `.env`.
+
+With Claude, checks search the web and cite sources. With Gemini, the AI judges from its own knowledge, so there are no
+sources and recent facts may be judged wrongly.
+
+Notes are JSON files in the `notes` folder (set `GRIMOIRE_NOTES` to use another); copy that folder to back them up. Settings
+are kept in the browser. Text you check or change with AI is sent to Google or Anthropic, along with the surrounding
+paragraph for checks (or, with auto-correct, up to 4,000 characters before it). Auto-correct uses one AI request per
+paragraph each time it changes.
+
+## Develop
+
+```
+.venv\Scripts\python -m uvicorn app:app --app-dir server --port 8000 --reload
+cd web && npm run dev
+```
+
+After changing the interface, run `npm run build` in `web` so `start.cmd` serves the new version.
+
+Server tests (no API calls): `.venv\Scripts\python -m pip install pytest httpx2`, then `python -m pytest` in `server`
+using the same environment.
+Interface tests: `npm test` in `web` (Node 22.18+).
+
+There are no accounts or rate limits, so add those before hosting it anywhere public.

@@ -1,0 +1,26 @@
+export const WELCOME = `# Welcome to Grimoire
+Grimoire is a notebook that checks what you write. The AI finds wrong facts, fixes spelling, and helps you shape rough notes.
+## Try it here
+Select the next sentence, then choose **Check** in the menu that appears:
+The Eiffel Tower was finished in 1899 and stands in Berlin.
+Red text is wrong and amber text can't be confirmed. Click it to see why. Green means correct, and fades by itself.
+Now switch on **Auto-correct** at the top, then add a few words to the end of this line:
+I recieve alot of emails and there never short.
+## What the AI can do
+- **Check** looks for wrong facts in the text you select.
+- **Summarise** shortens your text.
+- **Rewrite** makes it clearer, in the tone you choose in Settings.
+- **Expand** adds detail. A slider sets how much.
+- **Prettify** adds a title, headings and lists to messy notes.
+You always see a preview before your text is replaced. The AI can be wrong, so check anything important yourself.
+## Shortcuts
+- **Ctrl+K** finds any note or command
+- **Ctrl+Enter** checks the selected text
+- **Ctrl+.** goes to the next thing to review
+- **Alt+N** starts a new note
+- **Ctrl+\\** shows or hides the sidebar
+- **Ctrl+Shift+F** turns focus mode on or off
+- **Ctrl+,** opens Settings
+- Type **#** and a space for a title, or **-** and a space for a list
+## Make it yours
+Open Settings to change the theme, colour, font, text size and page width. You can move this note to Trash when you're done.`
