@@ -36,12 +36,12 @@ export async function request<T>(method: string, path: string, body?: unknown, o
   throw new ApiError(message, response.status)
 }
 
-export const checkText = (text: string, context: string, proofread: boolean) =>
-  request<CheckResult>('POST', '/api/check', { text, context, proofread })
+export const checkText = (text: string, context: string, book: string | null) =>
+  request<CheckResult>('POST', '/api/check', { text, context, book })
 
 /** Several sentences in one request. A result is null if the AI skipped that sentence. */
-export const checkSentences = (sentences: string[], context: string, proofread: boolean) =>
-  request<{ results: (CheckResult | null)[] }>('POST', '/api/check-sentences', { sentences, context, proofread }).then(
+export const checkSentences = (sentences: string[], context: string, proofread: boolean, book: string | null) =>
+  request<{ results: (CheckResult | null)[] }>('POST', '/api/check-sentences', { sentences, context, proofread, book }).then(
     (r) => r.results,
   )
 

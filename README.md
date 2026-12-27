@@ -6,12 +6,16 @@ A notebook that checks what you write. The AI finds wrong facts, fixes spelling,
   Spelling and grammar are fixed at once (Ctrl+Z undoes it); wrong facts turn red and wait for your click. Amber means
   it can't be confirmed. Correct text turns green for a moment, then the colour fades.
 - **Summarise, Rewrite, Expand** and **Prettify** work on the selection or the whole note, always with a preview.
-- Organise notes with folders, tags, pins and search. Deleted notes stay in Trash for 30 days.
-- Settings cover theme, accent colour, font, text size, page width, line spacing, formatting buttons, rewrite tone,
+- **Books:** upload a PDF, EPUB or text file, then pick the book at the top of a note. Facts are checked against the
+  book first, with a quote you can open, then against general knowledge. With only a title, the AI uses what it knows
+  about the book. PDFs that are scanned pictures are refused, because they have no text to search.
+- The **Overview** page has your recent notes, notes with facts to review, books, tasks and a scratch pad.
+- Organise notes with notebooks, tags, pins and search. Deleted notes stay in Trash for 30 days.
+- Settings cover font, text size, page width, line spacing, formatting buttons, rewrite tone,
   summary length and the auto-correct delay.
 - Export to Markdown, PDF (through the print window) or the clipboard.
 
-Press **Ctrl+K** to find any note, command or shortcut.
+Press **Ctrl+F** to find any note, book, task or command.
 
 ## Start
 
@@ -23,9 +27,10 @@ Needs Python 3.10+ and Node 20.19+. The model is set by `GEMINI_MODEL` or `CLAUD
 With Claude, checks search the web and cite sources. With Gemini, the AI judges from its own knowledge, so there are no
 sources and recent facts may be judged wrongly.
 
-Notes are JSON files in the `notes` folder (set `GRIMOIRE_NOTES` to use another); copy that folder to back them up. Settings
-are kept in the browser. Text you check or change with AI is sent to Google or Anthropic, along with the surrounding
-paragraph for checks (or, with auto-correct, up to 4,000 characters before it). Auto-correct puts sentences
+Notes, tasks and books are kept in the `notes` folder (set `GRIMOIRE_NOTES` to use another); copy that folder to back them up. Settings
+are kept in the browser. For a book, its text and cover are kept but not the original file. Your computer
+searches the text, and only a few matching passages are sent with a check. Text you check or change with AI is sent to Google or Anthropic, along with the surrounding
+paragraph for checks (or, with auto-correct, up to 1,000 characters before it). Auto-correct puts sentences
 finished close together in one AI request.
 
 ## Develop

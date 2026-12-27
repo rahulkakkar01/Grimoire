@@ -1,6 +1,4 @@
 export const CHOICES = {
-  theme: ['dark', 'light', 'system'],
-  accent: ['blue', 'teal', 'violet', 'pink', 'orange', 'grey'],
   font: ['sans', 'serif', 'mono'],
   width: ['narrow', 'normal', 'wide'],
   spacing: ['compact', 'normal', 'relaxed'],
@@ -25,8 +23,6 @@ export const SIZE = { min: 15, max: 26 }
 export const DELAY = { min: 1, max: 10 }
 
 export const DEFAULTS: Settings = {
-  theme: 'dark',
-  accent: 'blue',
   font: 'sans',
   width: 'normal',
   spacing: 'normal',
@@ -70,6 +66,6 @@ export function saveSettings(settings: Settings) {
 
 export function applySettings(settings: Settings) {
   const root = document.documentElement
-  for (const key of ['theme', 'accent', 'font', 'width', 'spacing'] as const) root.dataset[key] = settings[key]
+  for (const key of ['font', 'width', 'spacing'] as const) root.dataset[key] = settings[key]
   root.style.setProperty('--note-size', `${settings.size / 16}rem`)
 }

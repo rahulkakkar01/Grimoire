@@ -1,6 +1,9 @@
 import type { JSONContent } from '@tiptap/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { BookPage, BooksPage } from './BookPages'
+import { addBook, changeBook, fetchBooks, removeBook, uploadBook, type Book } from './books'
 import { CommandMenu, type Command } from './CommandMenu'
+import { BookForm, NameForm, NewNoteForm, NewTaskForm } from './forms'
 import {
   addFolder,
   byRecent,
@@ -20,53 +23,58 @@ import {
   type NoteMeta,
 } from './library'
 import { messageOf, NoteEditor, type EditorAction, type EditorHandle } from './NoteEditor'
+import { ComingSoon, FoldersPage, HelpPage, NotesPage, TagsPage } from './NotePages'
+import type { NoteActions } from './NoteCard'
 import type { Move } from './noteSaver'
 import { textToBlocks } from './noteText'
+import { Overview } from './Overview'
+import { ALL_NOTES, fromHash, toHash, type Page } from './pages'
 import { applySettings, loadSettings, saveSettings, type Settings } from './settings'
 import { SettingsPanel } from './SettingsPanel'
-import { Sidebar, type View } from './Sidebar'
+import { Sidebar } from './Sidebar'
+import { TaskList, type TaskActions } from './Tasks'
 import { Tour } from './Tour'
 import { IconButton } from './ui'
 import { WELCOME } from './welcome'
+import { addTask, changeTask, fetchWorkspace, removeTask, saveName, saveScratch, type Workspace } from './workspace'
 
-const LAST_NOTE = 'margin.last'
 const TOUR_DONE = 'margin.toured'
-const EMPTY: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
 
-const isPhone = () => matchMedia('(max-width: 48rem)').matches
+type FormName = { kind: 'note'; book?: string; folder?: string } | { kind: 'book'; book: Book | null } | { kind: 'task' } | { kind: 'name' }
+
 const create = (doc: JSONContent) => saveNote(crypto.randomUUID(), { doc, text: textOf(doc), rev: 0 })
 
 /** Load every note, adding the welcome note and the old browser note when they're due. */
-async function prepareLibrary(): Promise<{ library: Library; first: string | null }> {
+async function prepareLibrary(): Promise<Library> {
   const library = await fetchLibrary()
-  let first = localStorage.getItem(LAST_NOTE)
-  if (library.fresh) {
-    const welcome = await create({ type: 'doc', content: textToBlocks(WELCOME) })
-    library.notes.push(welcome)
-    first = welcome.id
-  }
+  if (library.fresh) library.notes.push(await create({ type: 'doc', content: textToBlocks(WELCOME) }))
   const old = oldBrowserNote()
   if (old) {
     if (textOf(old).trim()) library.notes.push(await create(old))
     markOldNoteMoved()
   }
-  return { library, first }
+  return library
 }
 
 export function App() {
   const [settings, setSettings] = useState(loadSettings)
   const [library, setLibrary] = useState<Library | null>(null)
+  const [books, setBooks] = useState<Book[]>([])
+  const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [page, setPage] = useState<Page>(() => fromHash(location.hash))
   const [note, setNote] = useState<Note | null>(null)
   const [editorKey, setEditorKey] = useState(0) // a new editor for each note that's opened
   const opening = useRef(0)
-  const [view, setView] = useState<View>({ kind: 'all' })
-  const [sidebar, setSidebar] = useState(() => settings.sidebar && !isPhone())
+  const shownHash = useRef('')
+  const [menuOpen, setMenuOpen] = useState(false) // the sidebar on phones
   const [focus, setFocus] = useState(false)
   const [panel, setPanel] = useState<'settings' | 'commands' | null>(null)
+  const [form, setForm] = useState<FormName | null>(null)
   const [touring, setTouring] = useState(() => !localStorage.getItem(TOUR_DONE))
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null)
   const editor = useRef<EditorHandle>(null)
+  const main = useRef<HTMLDivElement>(null)
 
   const say = useCallback((text: string, isError = false) => setNotice({ text, isError }), [])
   useEffect(() => {
@@ -84,6 +92,8 @@ export function App() {
   const putMeta = useCallback((meta: NoteMeta) => {
     setLibrary((old) => old && { ...old, fresh: false, notes: [...old.notes.filter((n) => n.id !== meta.id), meta] })
   }, [])
+  const putBook = (book: Book) =>
+    setBooks((old) => [...old.filter((b) => b.id !== book.id), book].sort((a, b) => b.created.localeCompare(a.created)))
 
   /** Save the open note. False if it has to stay open. */
   const leaveNote = useCallback(async () => {
@@ -92,41 +102,61 @@ export function App() {
     return false
   }, [say])
 
-  const show = useCallback(
-    async (id: string) => {
-      const turn = ++opening.current
-      const next = await fetchNote(id)
-      // Typing can go on while the next note loads, and another note may have been picked meanwhile.
-      if (!(await leaveNote()) || turn !== opening.current) return
-      localStorage.setItem(LAST_NOTE, id)
-      setNote(next)
+  // --- Pages ---
+
+  /** Show whatever the address says. */
+  const follow = useCallback(async () => {
+    const turn = ++opening.current
+    const next = fromHash(location.hash)
+    try {
+      const opened = next.name === 'note' ? await fetchNote(next.id) : null
+      // Typing can go on while the next page loads, and another page may have been picked meanwhile.
+      const free = await leaveNote()
+      if (turn !== opening.current) return
+      if (!free) return history.replaceState(null, '', shownHash.current)
+      shownHash.current = toHash(next)
+      setNote(opened)
       setEditorKey(turn)
-    },
-    [leaveNote],
-  )
+      setPage(next)
+      setMenuOpen(false)
+      if (next.name !== 'note') setFocus(false)
+      main.current?.scrollTo(0, 0)
+    } catch (error) {
+      if (turn !== opening.current) return
+      say(messageOf(error), true)
+      if (shownHash.current) history.replaceState(null, '', shownHash.current)
+      else location.hash = '#/overview'
+    }
+  }, [leaveNote, say])
+
+  const go = useCallback((next: Page) => {
+    if (toHash(next) !== location.hash) location.hash = toHash(next)
+    else setMenuOpen(false)
+  }, [])
+  const openNote = (id: string) => go({ name: 'note', id })
 
   const load = useCallback(async () => {
     setLoadError(null)
     try {
-      const { library, first } = await prepareLibrary()
-      const live = library.notes.filter((n) => !n.deleted).sort(byRecent)
-      let open = live.find((n) => n.id === first) ?? live[0]
-      if (!open) {
-        open = await create(EMPTY)
-        library.notes.push(open)
-      }
-      await show(open.id)
-      setLibrary(library)
+      const [notes, shelf, desk] = await Promise.all([prepareLibrary(), fetchBooks(), fetchWorkspace()])
+      setLibrary(notes)
+      setBooks(shelf)
+      setWorkspace(desk)
+      if (desk.name === null) setForm({ kind: 'name' })
+      await follow()
     } catch (error) {
       setLoadError(messageOf(error))
     }
-  }, [show])
+  }, [follow])
   const started = useRef(false)
   useEffect(() => {
-    if (started.current) return
+    if (!started.current) void load()
     started.current = true
-    void load()
-  }, [load])
+    addEventListener('hashchange', follow)
+    return () => removeEventListener('hashchange', follow)
+  }, [load, follow])
+
+  // --- Changes ---
 
   /** Run something that talks to the server, and say so if it fails. */
   const attempt = async (work: () => Promise<void>) => {
@@ -140,49 +170,34 @@ export function App() {
   /** The open text was kept as a new note. The same editor carries on with it. */
   const followMove = ({ from, to, reason }: Move) => {
     setNote((open) => (open?.id === from ? { ...open, ...to } : open))
-    if (localStorage.getItem(LAST_NOTE) === from) localStorage.setItem(LAST_NOTE, to.id)
+    if (shownHash.current === toHash({ name: 'note', id: from })) {
+      shownHash.current = toHash({ name: 'note', id: to.id })
+      if (location.hash === toHash({ name: 'note', id: from })) history.replaceState(null, '', shownHash.current)
+    }
     if (reason === 'deleted elsewhere') {
       setLibrary((old) => old && { ...old, notes: old.notes.filter((n) => n.id !== from) })
       say('This note was deleted somewhere else. Your text was kept as a new note.', true)
     } else {
       say('This note was also changed in another tab. Your version was kept as a separate note.', true)
       void attempt(async () => {
-        const { doc: _, ...theirs } = await fetchNote(from)
-        putMeta(theirs)
+        const { doc: _, checked: __, ...theirs } = await fetchNote(from)
+        putMeta({ ...(library!.notes.find((n) => n.id === from) ?? to), ...theirs })
       })
     }
   }
 
-  const openNote = (id: string) =>
-    attempt(async () => {
-      if (isPhone()) setSidebar(false)
-      if (id !== note?.id && (await leaveNote())) await show(id)
-    })
-
-  const newNote = () =>
-    attempt(async () => {
-      if (!(await leaveNote())) return
-      let meta = await create(EMPTY)
-      if (view.kind === 'folder') meta = await changeDetails(meta.id, { folder: view.name })
-      else if (view.kind === 'tag') meta = await changeDetails(meta.id, { tags: [view.name] })
-      else setView({ kind: 'all' })
-      putMeta(meta)
-      if (isPhone()) setSidebar(false)
-      await show(meta.id)
-    })
+  const createNote = async ({ title, book, folder }: { title: string; book: string | null; folder: string | null }) => {
+    const heading: JSONContent[] = title ? [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: title }] }] : []
+    let meta = await create({ type: 'doc', content: [...heading, { type: 'paragraph' }] })
+    if (book || folder) meta = await changeDetails(meta.id, { book, folder })
+    putMeta(meta)
+    openNote(meta.id)
+  }
 
   const changeNote = (id: string, details: Details) =>
     attempt(async () => {
-      const closing = details.trashed && id === note?.id
-      if (closing && !(await leaveNote())) return
       putMeta(await changeDetails(id, details))
       if (details.trashed) say('Moved to Trash. You can restore it from there for 30 days.')
-      if (!closing) return
-      const next = library!.notes.filter((n) => !n.deleted && n.id !== id).sort(byRecent)[0]
-      if (next) return show(next.id)
-      const blank = await create(EMPTY)
-      putMeta(blank)
-      await show(blank.id)
     })
 
   const deleteNote = (id: string) =>
@@ -191,55 +206,86 @@ export function App() {
       setLibrary((old) => old && { ...old, notes: old.notes.filter((n) => n.id !== id) })
     })
 
-  const changeFolders = (work: () => Promise<Library>, next?: View) =>
+  const changeFolders = (work: () => Promise<Library>) => attempt(async () => setLibrary(await work()))
+
+  const saveBook = async (old: Book | null, { title, author, file }: { title: string; author: string; file: File | null }) => {
+    const book = old ? await changeBook(old.id, { title, author }) : file ? await uploadBook(file, { title, author }) : await addBook(title, author)
+    putBook(book)
+    if (!old) go({ name: 'book', id: book.id })
+  }
+
+  const dropBook = (id: string) =>
     attempt(async () => {
-      setLibrary(await work())
-      if (next) setView(next)
+      await removeBook(id)
+      setBooks((old) => old.filter((b) => b.id !== id))
+      setLibrary((old) => old && { ...old, notes: old.notes.map((n) => (n.book === id ? { ...n, book: null } : n)) })
+      go({ name: 'books' })
     })
 
-  const toggleSidebar = () => {
-    setSidebar(!sidebar)
-    if (!isPhone()) changeSettings({ sidebar: !sidebar })
-  }
-  const toggleSettings = () => setPanel((open) => (open === 'settings' ? null : 'settings'))
+  const toggleSidebar = () => changeSettings({ sidebar: !settings.sidebar })
+  const toggleSettings = () => (setMenuOpen(false), setPanel((open) => (open === 'settings' ? null : 'settings')))
+  const startTour = () => (go({ name: 'overview' }), setTouring(true))
   const act = (action: EditorAction) => () => editor.current?.run(action)
+  const newNote = () => {
+    const view = page.name === 'notes' ? page.view : null
+    setForm({
+      kind: 'note',
+      book: page.name === 'book' ? page.id : (note && library?.notes.find((n) => n.id === note.id)?.book) || undefined,
+      folder: view?.kind === 'folder' ? view.name : undefined,
+    })
+  }
 
+  const inNote = Boolean(note)
   const commands: Command[] = [
     { name: 'New note', keys: 'Alt+N', run: newNote },
-    { name: 'Check selected text', keys: 'Ctrl+Enter', run: act('check') },
-    { name: 'Check unchecked text', run: act('check-rest') },
-    { name: 'Recheck whole note', run: act('recheck') },
-    { name: 'Go to the next thing to review', keys: 'Ctrl+.', run: act('review') },
-    { name: 'Summarise', run: act('summarise') },
-    { name: 'Rewrite', run: act('rewrite') },
-    { name: 'Expand', run: act('expand') },
-    { name: 'Prettify', run: act('prettify') },
-    { name: focus ? 'Leave focus mode' : 'Focus mode', keys: 'Ctrl+Shift+F', run: () => setFocus(!focus) },
-    { name: sidebar ? 'Hide sidebar' : 'Show sidebar', keys: 'Ctrl+\\', run: toggleSidebar },
+    { name: 'New book', run: () => setForm({ kind: 'book', book: null }) },
+    { name: 'New task', run: () => setForm({ kind: 'task' }) },
+    ...(inNote
+      ? [
+          { name: 'Check selected text', keys: 'Ctrl+Enter', run: act('check') },
+          { name: 'Check unchecked text', run: act('check-rest') },
+          { name: 'Recheck whole note', run: act('recheck') },
+          { name: 'Go to the next thing to review', keys: 'Ctrl+.', run: act('review') },
+          { name: 'Summarise', run: act('summarise') },
+          { name: 'Rewrite', run: act('rewrite') },
+          { name: 'Expand', run: act('expand') },
+          { name: 'Prettify', run: act('prettify') },
+          { name: focus ? 'Leave focus mode' : 'Focus mode', keys: 'Ctrl+Shift+F', run: () => setFocus(!focus) },
+          { name: 'Download as Markdown', run: act('markdown') },
+          { name: 'Print or save as PDF', run: act('pdf') },
+          { name: 'Copy with formatting', run: act('copy') },
+        ]
+      : []),
+    { name: 'Go to Overview', run: () => go({ name: 'overview' }) },
+    { name: 'Go to Notes', run: () => go(ALL_NOTES) },
+    { name: 'Go to Books', run: () => go({ name: 'books' }) },
+    { name: 'Go to Tasks', run: () => go({ name: 'tasks' }) },
+    { name: 'Go to Trash', run: () => go({ name: 'notes', view: { kind: 'trash' } }) },
+    { name: settings.sidebar ? 'Make the sidebar smaller' : 'Make the sidebar bigger', keys: 'Ctrl+\\', run: toggleSidebar },
     { name: 'Settings', keys: 'Ctrl+,', run: () => setPanel('settings') },
-    { name: 'Download as Markdown', run: act('markdown') },
-    { name: 'Print or save as PDF', run: act('pdf') },
-    { name: 'Copy with formatting', run: act('copy') },
-    { name: 'Take the tour', run: () => (setFocus(false), setTouring(true)) },
+    { name: 'Take the tour', run: startTour },
   ]
 
   const onKey = useRef((_: KeyboardEvent) => {})
   onKey.current = (e) => {
-    if (panel === 'commands' || !note) return
+    if (panel === 'commands' || form || !library) return
     const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey
     const key = e.key.toLowerCase()
     const action =
-      ctrl && !e.shiftKey && key === 'k' ? () => setPanel('commands')
+      ctrl && !e.shiftKey && (key === 'k' || key === 'f') ? () => setPanel('commands')
       : ctrl && !e.shiftKey && key === '\\' ? toggleSidebar
       : ctrl && !e.shiftKey && key === ',' ? toggleSettings
-      : ctrl && !e.shiftKey && key === '.' ? act('review')
-      : ctrl && e.shiftKey && key === 'f' ? () => setFocus(!focus)
+      : ctrl && !e.shiftKey && key === '.' && inNote ? act('review')
+      : ctrl && e.shiftKey && key === 'f' && inNote ? () => setFocus(!focus)
       : e.altKey && !e.ctrlKey && !e.shiftKey && e.code === 'KeyN' ? newNote
       : null
     if (action) {
       e.preventDefault()
-      void action()
-    } else if (key === 'escape' && focus && !(e.target as Element).closest('.card, .draft')) setFocus(false)
+      action()
+    } else if (key === 'escape' && !(e.target as Element).closest?.('.card, .draft, .settings, .menu')) {
+      if (menuOpen) setMenuOpen(false)
+      else if (focus) setFocus(false)
+    }
   }
   useEffect(() => {
     const listener = (e: KeyboardEvent) => onKey.current(e)
@@ -247,7 +293,7 @@ export function App() {
     return () => removeEventListener('keydown', listener)
   }, [])
 
-  if (!library || !note) {
+  if (!library || !workspace || !shownHash.current) {
     return (
       <div className="loading" role="status">
         {loadError ? (
@@ -264,63 +310,191 @@ export function App() {
     )
   }
 
-  const showSidebar = sidebar && !focus
-  return (
-    <div className={`app${showSidebar ? ' with-sidebar' : ''}${focus ? ' is-focused' : ''}`}>
-      {showSidebar && (
-        <>
-          <Sidebar
-            library={library}
-            currentId={note.id}
-            view={view}
-            onView={setView}
-            onOpen={openNote}
-            onNew={newNote}
-            onHide={toggleSidebar}
-            onChange={changeNote}
-            onDeleteForever={deleteNote}
-            onAddFolder={(name) => changeFolders(() => addFolder(name), { kind: 'folder', name })}
-            onRenameFolder={(name, to) => changeFolders(() => renameFolder(name, to), { kind: 'folder', name: to })}
-            onRemoveFolder={(name) => changeFolders(() => removeFolder(name), { kind: 'all' })}
-          />
-          <div className="sidebar-shade" onClick={() => setSidebar(false)} />
-        </>
-      )}
+  const live = library.notes.filter((n) => !n.deleted)
+  const name = workspace.name ?? ''
+  const noteActions: NoteActions = {
+    folders: library.folders,
+    books,
+    onOpen: openNote,
+    onChange: changeNote,
+    onDeleteForever: deleteNote,
+  }
+  const taskActions: TaskActions = {
+    notes: live,
+    onOpenNote: openNote,
+    onAdd: async (title) => {
+      try {
+        setWorkspace(await addTask(title))
+      } catch (error) {
+        say(messageOf(error), true)
+        throw error
+      }
+    },
+    onToggle: (task) => attempt(async () => setWorkspace(await changeTask(task.id, { done: !task.done }))),
+    onRemove: (task) => attempt(async () => setWorkspace(await removeTask(task.id))),
+  }
 
-      <NoteEditor
-        key={editorKey}
-        ref={editor}
-        note={note}
-        meta={library.notes.find((n) => n.id === note.id) ?? note}
-        settings={settings}
-        onSettings={changeSettings}
-        onSaved={putMeta}
-        onMoved={followMove}
-        say={say}
-        leading={!sidebar && <IconButton icon="sidebar" label="Show sidebar" keys="Ctrl+\" onClick={toggleSidebar} />}
-        trailing={
-          <>
-            <IconButton icon="search" label="Find a note or command" keys="Ctrl+K" onClick={() => setPanel('commands')} />
-            <IconButton icon="focus" label="Focus mode" keys="Ctrl+Shift+F" onClick={() => setFocus(true)} />
-            <span data-tour="settings">
-              <IconButton icon="settings" label="Settings" keys="Ctrl+," pressed={panel === 'settings'} onClick={toggleSettings} />
-            </span>
-          </>
-        }
+  const show = () => {
+    switch (page.name) {
+      case 'note':
+        return (
+          note && (
+            <NoteEditor
+              key={editorKey}
+              ref={editor}
+              note={note}
+              meta={library.notes.find((n) => n.id === note.id) ?? note}
+              settings={settings}
+              books={books}
+              onBook={(book) => changeNote(note.id, { book })}
+              onSettings={changeSettings}
+              onSaved={putMeta}
+              onMoved={followMove}
+              say={say}
+              leading={null}
+              trailing={<IconButton icon="focus" label="Focus mode" keys="Ctrl+Shift+F" onClick={() => setFocus(true)} />}
+            />
+          )
+        )
+      case 'overview':
+        return (
+          <Overview
+            name={name}
+            notes={live}
+            tasks={workspace.tasks}
+            scratch={workspace.scratch}
+            noteActions={noteActions}
+            taskActions={taskActions}
+            onOpenBook={(id) => go({ name: 'book', id })}
+            onNew={(what) => (what === 'note' ? newNote() : setForm(what === 'book' ? { kind: 'book', book: null } : { kind: 'task' }))}
+            onScratch={async (text, keepalive) => {
+              try {
+                setWorkspace(await saveScratch(text, keepalive && text.length < 15_000))
+              } catch (error) {
+                say(`The scratch pad isn't saved. ${messageOf(error)}`, true)
+                throw error
+              }
+            }}
+          />
+        )
+      case 'notes':
+        return (
+          <NotesPage view={page.view} notes={library.notes} actions={noteActions} onView={(view) => go({ name: 'notes', view })} onNew={newNote} />
+        )
+      case 'books':
+        return (
+          <BooksPage books={books} notes={live} onOpen={(id) => go({ name: 'book', id })} onNew={() => setForm({ kind: 'book', book: null })} />
+        )
+      case 'book': {
+        const book = books.find((b) => b.id === page.id)
+        if (!book) return <div className="content"><p className="empty">This book was removed.</p></div>
+        return (
+          <BookPage
+            key={book.id}
+            book={book}
+            notes={live}
+            actions={noteActions}
+            onNewNote={newNote}
+            onEdit={() => setForm({ kind: 'book', book })}
+            onStatus={(status) => attempt(async () => putBook(await changeBook(book.id, { status })))}
+            onFile={(file) => attempt(async () => putBook(await uploadBook(file, { book: book.id })))}
+            onRemove={() => dropBook(book.id)}
+          />
+        )
+      }
+      case 'tasks':
+        return (
+          <div className="content">
+            <header className="page-head">
+              <h1>Tasks</h1>
+            </header>
+            <section className="panel">
+              <TaskList tasks={workspace.tasks} actions={taskActions} />
+            </section>
+          </div>
+        )
+      case 'notebook':
+        return (
+          <FoldersPage
+            folders={library.folders}
+            notes={live}
+            onOpen={(folder) => go({ name: 'notes', view: { kind: 'folder', name: folder } })}
+            onAdd={(folder) => changeFolders(() => addFolder(folder))}
+            onRename={(folder, to) => changeFolders(() => renameFolder(folder, to))}
+            onRemove={(folder) => changeFolders(() => removeFolder(folder))}
+          />
+        )
+      case 'tags':
+        return <TagsPage notes={live} onOpen={(tag) => go({ name: 'notes', view: { kind: 'tag', name: tag } })} />
+      case 'help':
+        return <HelpPage />
+      default:
+        return <ComingSoon page={page.name} />
+    }
+  }
+
+  return (
+    <div className={`app${settings.sidebar ? '' : ' small-sidebar'}${focus ? ' is-focused' : ''}${menuOpen ? ' menu-open' : ''}`}>
+      <Sidebar
+        page={page}
+        name={name}
+        settingsOpen={panel === 'settings'}
+        onGo={go}
+        onSearch={() => (setMenuOpen(false), setPanel('commands'))}
+        onSettings={toggleSettings}
+        onRename={() => setForm({ kind: 'name' })}
+        onTour={startTour}
       />
+      <div className="sidebar-shade" onClick={() => setMenuOpen(false)} />
+      <div className="main" ref={main}>
+        <div className="phone-bar">
+          <IconButton icon="menu" label="Open the menu" onClick={() => setMenuOpen(true)} />
+          <strong>Grimoire</strong>
+          <IconButton icon="search" label="Quick Search" onClick={() => setPanel('commands')} />
+        </div>
+        {show()}
+      </div>
 
       {focus && (
         <button type="button" className="button button-quiet leave-focus" onClick={() => setFocus(false)}>
           Leave focus mode (Esc)
         </button>
       )}
-      {panel === 'settings' && (
-        <SettingsPanel settings={settings} onChange={changeSettings} onClose={() => setPanel(null)} />
-      )}
+      {panel === 'settings' && <SettingsPanel settings={settings} onChange={changeSettings} onClose={() => setPanel(null)} />}
       {panel === 'commands' && (
-        <CommandMenu commands={commands} notes={library.notes} onOpenNote={openNote} onClose={() => setPanel(null)} />
+        <CommandMenu
+          commands={commands}
+          notes={[...live].sort(byRecent)}
+          books={books}
+          tasks={workspace.tasks}
+          onOpenNote={openNote}
+          onOpenBook={(id) => go({ name: 'book', id })}
+          onOpenTasks={() => go({ name: 'tasks' })}
+          onClose={() => setPanel(null)}
+        />
       )}
-      {touring && !focus && (
+      {form?.kind === 'note' && (
+        <NewNoteForm books={books} folders={library.folders} start={form} onCreate={createNote} onClose={() => setForm(null)} />
+      )}
+      {form?.kind === 'book' && <BookForm book={form.book} onSave={(details) => saveBook(form.book, details)} onClose={() => setForm(null)} />}
+      {form?.kind === 'task' && (
+        <NewTaskForm
+          notes={[...live].sort(byRecent)}
+          onCreate={async (title, from) => setWorkspace(await addTask(title, from))}
+          onClose={() => setForm(null)}
+        />
+      )}
+      {form?.kind === 'name' && (
+        <NameForm
+          name={name}
+          onSave={async (next) => setWorkspace(await saveName(next))}
+          onClose={() => {
+            setForm(null)
+            if (workspace.name === null) void attempt(async () => setWorkspace(await fetchWorkspace().then((w) => (w.name === null ? saveName('') : w))))
+          }}
+        />
+      )}
+      {touring && !form && page.name === 'overview' && (
         <Tour
           onDone={() => {
             localStorage.setItem(TOUR_DONE, 'yes')

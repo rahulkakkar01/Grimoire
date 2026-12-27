@@ -20,6 +20,19 @@ export interface CheckResult {
   sources: { title: string; url: string }[]
   /** False for opinions, plans and other text with no facts in it. */
   checkable?: boolean
+  /** In a note about a book: whether this rests on its text, on what the AI knows about it, or on general knowledge. */
+  basis?: 'book' | 'title' | 'general' | null
+  reference?: Reference | null
+}
+
+/** A place in an uploaded book. */
+export interface Reference {
+  book: string
+  title: string
+  label: string
+  section: number
+  start: number
+  quote: string | null
 }
 
 /** A result as stored in the note, with the exact text it applies to. */

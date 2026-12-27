@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { VERDICTS, type Check } from './checks'
+import { VERDICTS, type Check, type Reference } from './checks'
 
 interface Props {
   check: Check
   anchor: DOMRect
   takeFocus: boolean
+  onReference: (reference: Reference) => void
   onReplace: () => void
   onIgnore: () => void
   onClose: () => void
@@ -12,7 +13,7 @@ interface Props {
 
 const GAP = 8
 
-export function CheckCard({ check, anchor, takeFocus, onReplace, onIgnore, onClose }: Props) {
+export function CheckCard({ check, anchor, takeFocus, onReference, onReplace, onIgnore, onClose }: Props) {
   const card = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState({ left: 0, top: 0 })
   const { label, symbol } = VERDICTS[check.verdict]
@@ -53,6 +54,20 @@ export function CheckCard({ check, anchor, takeFocus, onReplace, onIgnore, onClo
         </div>
       )}
 
+      {check.reference && (
+        <div className="card-reference">
+          <h3>
+            From {check.reference.title}, {check.reference.label}
+          </h3>
+          {check.reference.quote && <blockquote>{check.reference.quote}</blockquote>}
+          <button type="button" className="link" onClick={() => onReference(check.reference!)}>
+            Show the passage
+          </button>
+        </div>
+      )}
+      {check.basis === 'title' && <p className="card-quiet">From what the AI knows about this book, not from its text.</p>}
+      {check.basis === 'general' && <p className="card-quiet">From general knowledge. The book didn't settle it.</p>}
+
       {check.sources.length > 0 ? (
         <div className="card-sources">
           <h3>{check.sources.length === 1 ? 'Source' : 'Sources'}</h3>
@@ -68,7 +83,7 @@ export function CheckCard({ check, anchor, takeFocus, onReplace, onIgnore, onClo
           </ul>
         </div>
       ) : (
-        check.verdict !== 'unsure' && <p className="card-quiet">No source was cited, so check this one yourself.</p>
+        check.verdict !== 'unsure' && !check.reference && <p className="card-quiet">No source was cited, so check this one yourself.</p>
       )}
 
       <div className="card-actions">

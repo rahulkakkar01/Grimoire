@@ -8,6 +8,8 @@ export interface NoteMeta {
   name: string | null
   text: string
   folder: string | null
+  /** Id of the book this note is about. */
+  book: string | null
   tags: string[]
   pinned: boolean
   deleted: string | null
@@ -15,6 +17,8 @@ export interface NoteMeta {
   updated: string
   /** How many checks are waiting for a decision. */
   review: number
+  /** The first few lines, for cards. */
+  preview: { kind: 'heading' | 'item' | 'text'; text: string }[]
 }
 
 export interface Note extends NoteMeta {
@@ -30,7 +34,7 @@ export interface Library {
   notes: NoteMeta[]
 }
 
-export type Details = Partial<Pick<NoteMeta, 'name' | 'folder' | 'tags' | 'pinned'>> & { trashed?: boolean }
+export type Details = Partial<Pick<NoteMeta, 'name' | 'folder' | 'book' | 'tags' | 'pinned'>> & { trashed?: boolean }
 
 const url = (id: string) => `/api/notes/${id}`
 
@@ -47,10 +51,6 @@ export const removeFolder = (name: string) => request<Library>('POST', '/api/fol
 
 export const titleOf = (note: NoteMeta) => note.name ?? (note.text.trim().split('\n')[0].slice(0, 120) || 'Untitled note')
 
-export const excerptOf = (note: NoteMeta) => {
-  const lines = note.text.trim().split('\n')
-  return (note.name ? lines : lines.slice(1)).join(' ').trim().slice(0, 120)
-}
 
 export const byRecent = (a: NoteMeta, b: NoteMeta) =>
   Number(b.pinned) - Number(a.pinned) || b.updated.localeCompare(a.updated)

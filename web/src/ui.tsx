@@ -1,31 +1,67 @@
+import {
+  BookOpen,
+  Check,
+  ChevronsUpDown,
+  CircleCheck,
+  CircleQuestionMark,
+  Ellipsis,
+  Files,
+  FileText,
+  House,
+  LayoutTemplate,
+  Maximize,
+  Menu as MenuIcon,
+  Notebook,
+  PanelLeft,
+  Pin,
+  Plus,
+  Search,
+  Settings,
+  Sparkles,
+  Tag,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-const PATHS = {
-  sidebar: 'M4 5h16v14H4zM10 5v14',
-  plus: 'M12 5v14M5 12h14',
-  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4 4',
-  more: 'M6 12h.01M12 12h.01M18 12h.01',
-  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
-  notes: 'M6 4h12v16H6zM9 9h6M9 13h6',
-  folder: 'M4 6h6l2 2h8v11H4z',
-  trash: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',
-  pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
-  close: 'M6 6l12 12M18 6 6 18',
-  focus: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
-  spark: 'M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z',
+const ICONS = {
+  sidebar: PanelLeft,
+  plus: Plus,
+  search: Search,
+  more: Ellipsis,
+  settings: Settings,
+  home: House,
+  notes: FileText,
+  books: BookOpen,
+  tasks: CircleCheck,
+  files: Files,
+  templates: LayoutTemplate,
+  folder: Notebook,
+  tags: Tag,
+  shared: Users,
+  help: CircleQuestionMark,
+  trash: Trash2,
+  pin: Pin,
+  close: X,
+  check: Check,
+  focus: Maximize,
+  spark: Sparkles,
+  updown: ChevronsUpDown,
+  menu: MenuIcon,
+  upload: Upload,
 }
 
-export function Icon({ name }: { name: keyof typeof PATHS }) {
-  return (
-    <svg className={`icon icon-${name}`} viewBox="0 0 24 24" aria-hidden="true">
-      <path d={PATHS[name]} />
-    </svg>
-  )
-}
+export type IconName = keyof typeof ICONS
 
+export function Icon({ name }: { name: IconName }) {
+  const Shape = ICONS[name]
+  return <Shape className="icon" strokeWidth={1.7} aria-hidden="true" />
+}
 export function IconButton(props: {
-  icon: keyof typeof PATHS
+  icon: IconName
   label: string
   keys?: string
   pressed?: boolean
@@ -141,5 +177,38 @@ export function InlineInput(props: { label: string; value?: string; onSave: (val
         if (e.key === 'Escape') finish(false)
       }}
     />
+  )
+}
+
+/** A centred form. Closes on Escape or a click outside. */
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => dialog.current!.showModal(), [])
+  return (
+    <dialog
+      ref={dialog}
+      className="dialog"
+      aria-label={title}
+      onClose={onClose}
+      onPointerDown={(e) => e.target === dialog.current && dialog.current.close()}
+    >
+      <div>
+        <header>
+          <h2>{title}</h2>
+          <IconButton icon="close" label="Close" onClick={() => dialog.current!.close()} />
+        </header>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+/** Asks for a second click before doing something that can't be undone. */
+export function SureButton({ label, sure, className, onSure }: { label: string; sure: string; className: string; onSure: () => void }) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <button type="button" className={className} onBlur={() => setAsking(false)} onClick={() => (asking ? onSure() : setAsking(true))}>
+      {asking ? sure : label}
+    </button>
   )
 }

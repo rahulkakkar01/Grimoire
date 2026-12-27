@@ -28,7 +28,7 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
       <legend>{legend}</legend>
       <div className="segments">
         {CHOICES[key].map((value) => (
-          <label key={value} data-accent={key === 'accent' ? value : undefined} title={nameOf(value)}>
+          <label key={value} title={nameOf(value)}>
             <input
               type="radio"
               name={key}
@@ -36,7 +36,7 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
               onChange={() => onChange({ [key]: value })}
               aria-label={nameOf(value)}
             />
-            <span>{key === 'accent' ? '' : nameOf(value)}</span>
+            <span>{nameOf(value)}</span>
           </label>
         ))}
       </div>
@@ -69,9 +69,7 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
         <IconButton icon="close" label="Close settings" onClick={onClose} />
       </header>
       <div className="settings-body">
-        <h3>Appearance</h3>
-        {choice('theme', 'Theme')}
-        {choice('accent', 'Accent colour')}
+        <h3>Writing</h3>
         {choice('font', 'Font')}
         {slider('size', 'Text size', SIZE, 'px')}
         {choice('width', 'Page width')}

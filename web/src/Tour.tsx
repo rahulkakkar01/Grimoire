@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 const STEPS = [
-  { target: 'sidebar', title: 'Your notes live here', text: 'Search them, pin them, and sort them with folders and tags.' },
-  { target: 'note', title: 'Select text to use the AI', text: 'A menu appears with Check, Summarise, Rewrite, Expand and Prettify.' },
-  { target: 'mode', title: 'Let it correct as you write', text: 'Auto-correct fixes spelling by itself. For wrong facts, it asks you first.' },
-  { target: 'settings', title: 'Make it yours', text: 'Change the theme, font, colours and AI tone. Press Ctrl+K to find any command.' },
+  { target: 'notes', title: 'Your notes', text: 'Suggested shows the notes with facts that need another look.' },
+  { target: 'books', title: 'The books you take notes on', text: 'Upload a book, then pick it at the top of a note. Your facts are checked against its text.' },
+  { target: 'sidebar', title: 'Find your way around', text: 'Quick Search finds any note, book, task or command.' },
+  { target: 'settings', title: 'Make it yours', text: 'Change the font, text size, page width and AI tone.' },
 ]
-
 export function Tour({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0)
   const [place, setPlace] = useState({ left: 0, top: 0 })
@@ -60,7 +59,7 @@ export function Tour({ onDone }: { onDone: () => void }) {
           </button>
         )}
         <button type="button" className="button button-main" onClick={() => (last ? onDone() : setStep(step + 1))}>
-          {last ? 'Start writing' : 'Next'}
+          {last ? 'Done' : 'Next'}
         </button>
       </div>
     </div>

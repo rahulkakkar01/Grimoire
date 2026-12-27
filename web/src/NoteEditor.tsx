@@ -22,12 +22,15 @@ import {
   type Check,
   type CheckResult,
   type Fix,
+  type Reference,
 } from './checks'
+import type { Book } from './books'
 import { DraftPanel, type Draft } from './DraftPanel'
 import { FormatButtons, SelectionMenu, WRITING } from './formatting'
 import { fetchNote, saveNote, titleOf, type Note, type NoteMeta } from './library'
 import { createNoteSaver, type Move, type SaveState } from './noteSaver'
 import { blocksToText, textToBlocks, toMarkdown } from './noteText'
+import { PassagePanel } from './PassagePanel'
 import type { Settings } from './settings'
 import { Icon, Menu } from './ui'
 
@@ -48,6 +51,8 @@ interface Props {
   note: Note
   meta: NoteMeta
   settings: Settings
+  books: Book[]
+  onBook: (id: string | null) => void
   leading: ReactNode
   trailing: ReactNode
   onSettings: (change: Partial<Settings>) => void
@@ -71,9 +76,10 @@ const describeFixes = (fixes: Fix[]) =>
 const plainText = (editor: Editor) => editor.getText({ blockSeparator: '\n' })
 
 export function NoteEditor(props: Props) {
-  const { ref, note, meta, settings, leading, trailing, onSettings, onSaved, onMoved, say } = props
+  const { ref, note, meta, settings, books, onBook, leading, trailing, onSettings, onSaved, onMoved, say } = props
   const [announcement, setAnnouncement] = useState('')
   const [card, setCard] = useState<OpenCard | null>(null)
+  const [passage, setPassage] = useState<Reference | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [typing, setTyping] = useState(false)
@@ -84,6 +90,8 @@ export function NoteEditor(props: Props) {
   const editorRef = useRef<Editor | null>(null)
   const latest = useRef(settings)
   latest.current = settings
+  const book = useRef(meta.book)
+  book.current = meta.book
   const auto = useRef<AutoCheck | null>(null)
   const [autoStatus, setAutoStatus] = useState<AutoCheckStatus>({ unchecked: 0, asked: 0 })
   const callbacks = useRef({ onSaved, onMoved })
@@ -195,7 +203,7 @@ export function NoteEditor(props: Props) {
     setAnnouncement('Checking')
     editor.view.dispatch(track(editor.state.tr, { id, kind: 'checking', from, to }))
     try {
-      const result = await checkText(text, context, false)
+      const result = await checkText(text, context, book.current)
       if (editor.isDestroyed) return
       const range = trackedRanges(editor.state).find((r) => r.id === id)
       editor.view.dispatch(untrack(editor.state.tr, id))
@@ -222,7 +230,7 @@ export function NoteEditor(props: Props) {
       const isAuto = () => latest.current.mode === 'auto'
       editor.view.dispatch(track(editor.state.tr, ...ranges))
       try {
-        const results = await checkSentences(batch.map((s) => s.text), context, isAuto())
+        const results = await checkSentences(batch.map((s) => s.text), context, isAuto(), book.current)
         const changes: Fix[] = []
         const done = batch.map((sentence, i) => {
           const result = results[i]
@@ -333,8 +341,9 @@ export function NoteEditor(props: Props) {
 
   useEffect(() => {
     if (!card) return
-    addEventListener('scroll', closeCard, { passive: true })
-    return () => removeEventListener('scroll', closeCard)
+    const onScroll = (e: Event) => !(e.target as Element).closest?.('.card') && closeCard()
+    addEventListener('scroll', onScroll, { passive: true, capture: true })
+    return () => removeEventListener('scroll', onScroll, { capture: true })
   }, [card, closeCard])
 
   const cardAt = (event: MouseEvent, takeFocus: boolean): OpenCard | null => {
@@ -454,6 +463,7 @@ export function NoteEditor(props: Props) {
     if (source.length > MAX_WRITE) return say('This is too long to send at once. Select part of the note instead.')
 
     discardDraft()
+    setPassage(null)
     const id = crypto.randomUUID()
     editor.view.dispatch(track(editor.state.tr, { id, kind: 'source', from, to }))
     void fetchDraft({ id, action, scope: whole ? 'note' : 'selection', source, text: null, error: null }, settings)
@@ -529,6 +539,20 @@ export function NoteEditor(props: Props) {
     <div className={typing ? 'page is-typing' : 'page'} onMouseOver={onPointerOver} onClick={onClick}>
       <header className="top">
         {leading}
+        <select
+          className="book-select"
+          aria-label="Book this note is about"
+          title="Checks use this book first"
+          value={meta.book ?? ''}
+          onChange={(e) => onBook(e.target.value || null)}
+        >
+          <option value="">No book</option>
+          {books.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.title}
+            </option>
+          ))}
+        </select>
         {toReview.length > 0 && (
           <button type="button" className="to-review" title="Go to the next one (Ctrl+.)" onClick={review}>
             {toReview.length} to review
@@ -556,9 +580,12 @@ export function NoteEditor(props: Props) {
               ))
             }
           </Menu>
-          <Menu label="Export" trigger={<Icon name="more" />} className="icon-button">
+          <Menu label="Export and recheck" trigger={<Icon name="more" />} className="icon-button">
             {(close) => (
               <>
+                <button type="button" onClick={() => (close(), recheck())}>
+                  Recheck whole note
+                </button>
                 <button type="button" onClick={() => (close(), run('markdown'))}>
                   Download as Markdown
                 </button>
@@ -575,7 +602,7 @@ export function NoteEditor(props: Props) {
         </div>
       </header>
 
-      <div className={draft ? 'work work-with-draft' : 'work'}>
+      <div className={draft || passage ? 'work work-with-draft' : 'work'}>
         <main className="sheet" data-tour="note">
           {settings.tools === 'bar' && (
             <div className="format-bar">
@@ -590,6 +617,7 @@ export function NoteEditor(props: Props) {
             onWrite={(action) => startDraft(action)}
           />
         </main>
+        {passage && !draft && <PassagePanel reference={passage} onClose={() => setPassage(null)} />}
         {draft && (
           <DraftPanel
             key={draft.id}
@@ -621,6 +649,11 @@ export function NoteEditor(props: Props) {
           check={openCheck}
           anchor={card.anchor}
           takeFocus={card.takeFocus}
+          onReference={(reference) => {
+            closeCard()
+            discardDraft()
+            setPassage(reference)
+          }}
           onReplace={acceptFix}
           onIgnore={ignoreCheck}
           onClose={() => {
