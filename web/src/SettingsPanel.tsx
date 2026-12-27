@@ -80,7 +80,7 @@ export function SettingsPanel({ settings, onChange, onClose }: Props) {
         <h3>AI</h3>
         {choice('tone', 'Rewrite tone')}
         {choice('length', 'Summary length')}
-        {slider('delay', 'Auto-correct waits', DELAY, settings.delay === 1 ? 'second' : 'seconds', 'After you stop typing. A longer wait uses less of your AI quota.')}
+        {slider('delay', 'Auto-correct waits', DELAY, settings.delay === 1 ? 'second' : 'seconds', 'After you finish a sentence. A longer wait puts more sentences in one request, which uses less of your AI quota.')}
         <button
           type="button"
           className="button"

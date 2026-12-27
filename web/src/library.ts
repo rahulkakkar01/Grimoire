@@ -13,10 +13,14 @@ export interface NoteMeta {
   deleted: string | null
   created: string
   updated: string
+  /** How many checks are waiting for a decision. */
+  review: number
 }
 
 export interface Note extends NoteMeta {
   doc: JSONContent
+  /** Fingerprints of the sentences that were checked. Missing in notes from before this was kept. */
+  checked?: string[]
 }
 
 export interface Library {
@@ -32,7 +36,7 @@ const url = (id: string) => `/api/notes/${id}`
 
 export const fetchLibrary = () => request<Library>('GET', '/api/notes')
 export const fetchNote = (id: string) => request<Note>('GET', url(id))
-export const saveNote = (id: string, content: { doc: JSONContent; text: string; rev: number }, keepalive = false) =>
+export const saveNote = (id: string, content: { doc: JSONContent; text: string; rev: number; checked?: string[] }, keepalive = false) =>
   request<NoteMeta>('PUT', url(id), content, { keepalive })
 export const changeDetails = (id: string, details: Details) => request<NoteMeta>('PATCH', url(id), details)
 export const deleteForever = (id: string) => request<void>('DELETE', url(id))

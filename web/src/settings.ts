@@ -16,7 +16,7 @@ type Choices = { [K in keyof typeof CHOICES]: (typeof CHOICES)[K][number] }
 export interface Settings extends Choices {
   /** Note text size in pixels. */
   size: number
-  /** Seconds without typing before auto-correct looks at a paragraph. */
+  /** Seconds auto-correct waits after a sentence is finished. */
   delay: number
   sidebar: boolean
 }

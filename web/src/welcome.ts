@@ -4,7 +4,7 @@ Grimoire is a notebook that checks what you write. The AI finds wrong facts, fix
 Select the next sentence, then choose **Check** in the menu that appears:
 The Eiffel Tower was finished in 1899 and stands in Berlin.
 Red text is wrong and amber text can't be confirmed. Click it to see why. Green means correct, and fades by itself.
-Now switch on **Auto-correct** at the top, then add a few words to the end of this line:
+Now switch on **Auto-correct** at the top, then add a sentence of your own after this one. Each sentence is checked once:
 I recieve alot of emails and there never short.
 ## What the AI can do
 - **Check** looks for wrong facts in the text you select.

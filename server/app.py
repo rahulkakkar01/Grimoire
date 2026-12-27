@@ -5,7 +5,7 @@ import logging
 import os
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 import anthropic
@@ -45,6 +45,12 @@ class CheckRequest(BaseModel):
     proofread: bool = False  # also return spelling and grammar fixes
 
 
+class CheckSentencesRequest(BaseModel):
+    sentences: list[Annotated[str, Field(min_length=1, max_length=2000)]] = Field(min_length=1, max_length=10)
+    context: str = Field(default="", max_length=20000)
+    proofread: bool = False
+
+
 class Fix(BaseModel):
     wrong: str
     right: str
@@ -63,6 +69,12 @@ class CheckResult(BaseModel):
     fixes: list[Fix]
     sources: list[Source]
     checkable: bool = True
+
+
+class SentenceResults(BaseModel):
+    """In the order of the request. None means the AI skipped that sentence."""
+
+    results: list[CheckResult | None]
 
 
 class WriteRequest(BaseModel):
@@ -113,6 +125,22 @@ VERDICT_SCHEMA = {
     "additionalProperties": False,
 }
 
+SENTENCES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "results": {
+            "type": "array",
+            "items": {
+                **VERDICT_SCHEMA,
+                "properties": {"sentence": {"type": "integer"}, **VERDICT_SCHEMA["properties"]},
+                "required": ["sentence", *VERDICT_SCHEMA["required"]],
+            },
+        }
+    },
+    "required": ["results"],
+    "additionalProperties": False,
+}
+
 CHECK_PROMPT = """You check facts in someone's personal notes. Today is {today}.
 
 Judge only the text inside <selection>. The <context> is the surrounding paragraph: use it to work \
@@ -144,6 +172,11 @@ PROOFREAD = """
 Also proofread the selection. Spelling and grammar mistakes never affect the verdict, but add each one to \
 fixes with the kind "language", whatever the verdict is, and include them in any correction you give. Leave style, word choice, names, \
 slang and abbreviations alone."""
+
+EACH_SENTENCE = """
+
+The selection holds numbered sentences. Judge each one by itself, as if it were the whole selection, and use the \
+others only as context. Return exactly one entry in results per sentence, with its number in "sentence"."""
 
 SEARCH_WEB = "Search the web before deciding, and rely on what you find rather than on memory."
 USE_KNOWLEDGE = (
@@ -304,27 +337,49 @@ def settle(raw: ModelVerdict, text: str, found: dict[str, Source] | None, proofr
     )
 
 
+def unreadable() -> HTTPException:
+    log.exception("Unreadable verdict")
+    return HTTPException(502, "The answer couldn't be read. Try again.")
+
+
 def read_verdict(answer: str, req: CheckRequest, found: dict[str, Source] | None) -> CheckResult:
     try:
         raw = ModelVerdict.model_validate(json.loads(answer))
     except (json.JSONDecodeError, ValidationError):
-        log.exception("Unreadable verdict")
-        raise HTTPException(502, "The answer couldn't be read. Try again.")
+        raise unreadable()
     return settle(raw, req.text, found, req.proofread)
+
+
+def read_sentences(answer: str, req: CheckSentencesRequest, found: dict[str, Source] | None) -> SentenceResults:
+    """One unusable entry only costs its own sentence, not the whole batch."""
+    results: list[CheckResult | None] = [None] * len(req.sentences)
+    try:
+        entries = json.loads(answer)["results"]
+        for entry in entries:
+            number = entry.get("sentence")
+            if not isinstance(number, int) or not 1 <= number <= len(results) or results[number - 1]:
+                continue
+            try:
+                raw = ModelVerdict.model_validate(entry)
+            except ValidationError:
+                log.warning("Skipping an unreadable verdict")
+                continue
+            results[number - 1] = settle(raw, req.sentences[number - 1], found, req.proofread)
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        raise unreadable()
+    return SentenceResults(results=results)
 
 
 # --- Routes ----------------------------------------------------------------------
 
 
-@app.post("/api/check")
-async def check(req: CheckRequest) -> CheckResult:
-    material = f"<context>\n{req.context}\n</context>\n\n<selection>\n{req.text}\n</selection>"
+async def ask_checker(context: str, selection: str, extra: str, schema: dict) -> tuple[str, dict[str, Source] | None]:
+    """The AI's raw answer, plus the pages it found (None if it can't search)."""
+    material = f"<context>\n{context}\n</context>\n\n<selection>\n{selection}\n</selection>"
     research = USE_KNOWLEDGE if gemini.enabled() else SEARCH_WEB
-    system = CHECK_PROMPT.format(today=date.today().isoformat(), research=research)
-    if req.proofread:
-        system += PROOFREAD
+    system = CHECK_PROMPT.format(today=date.today().isoformat(), research=research) + extra
     if gemini.enabled():
-        return read_verdict(await gemini.generate(system, material, 8000, VERDICT_SCHEMA), req, None)
+        return await gemini.generate(system, material, 8000, schema), None
 
     blocks = await ask_claude(
         max_tokens=8000,
@@ -338,13 +393,27 @@ async def check(req: CheckRequest) -> CheckResult:
                 "allowed_callers": ["direct"],
             }
         ],
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": VERDICT_SCHEMA}},
+        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
     )
     found, search_failed = collect_sources(blocks)
     if search_failed and not found:
         raise HTTPException(502, "The web search failed, so this wasn't checked. Try again.")
-    return read_verdict(last_text(blocks), req, found)
+    return last_text(blocks), found
 
+
+@app.post("/api/check")
+async def check(req: CheckRequest) -> CheckResult:
+    extra = PROOFREAD if req.proofread else ""
+    answer, found = await ask_checker(req.context, req.text, extra, VERDICT_SCHEMA)
+    return read_verdict(answer, req, found)
+
+
+@app.post("/api/check-sentences")
+async def check_sentences(req: CheckSentencesRequest) -> SentenceResults:
+    selection = "\n".join(f'<sentence number="{i}">{text}</sentence>' for i, text in enumerate(req.sentences, 1))
+    extra = (PROOFREAD if req.proofread else "") + EACH_SENTENCE
+    answer, found = await ask_checker(req.context, selection, extra, SENTENCES_SCHEMA)
+    return read_sentences(answer, req, found)
 
 async def write(system: str, text: str) -> WriteResult:
     note = f"<note>\n{text}\n</note>"

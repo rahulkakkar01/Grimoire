@@ -2,6 +2,7 @@ import { Extension, Mark } from '@tiptap/core'
 import type { Mark as PMMark, Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { keyOf, splitSentences, type Sentence } from './autoCheck'
 
 export type Verdict = 'correct' | 'wrong' | 'unsure'
 
@@ -74,25 +75,45 @@ export function trimRange(doc: PMNode, from: number, to: number) {
   return { text, from: positions[start], to: positions[start + text.length - 1] + 1 }
 }
 
-/** The first paragraph auto-correct hasn't handled yet. Headings and scraps of text are left alone. */
-export function nextParagraph(state: EditorState, done: Set<string>, maxLength: number, skipCursor: boolean) {
-  const busy = trackedRanges(state).filter((r) => r.kind === 'checking')
-  const cursor = state.selection.head
-  let found: ReturnType<typeof trimRange> = null
-  state.doc.descendants((node, pos) => {
-    if (found) return false
-    if (node.type.name !== 'paragraph') return
-    const end = pos + node.nodeSize
-    if (skipCursor && cursor > pos && cursor < end) return
-    const range = trimRange(state.doc, pos + 1, end - 1)
-    if (!range || range.text.length < 10 || !range.text.includes(' ') || range.text.length > maxLength) return
-    if (done.has(range.text)) return
-    if (busy.some((r) => r.from < range.to && r.to > range.from)) return
-    found = range
-  })
-  return found as ReturnType<typeof trimRange>
+type Piece = { key: string; text: string; from: number; to: number; until: number; ended: boolean }
+const pieces = new WeakMap<PMNode, Piece[]>() // paragraphs never change, they get replaced
+
+function piecesOf(paragraph: PMNode): Piece[] {
+  let found = pieces.get(paragraph)
+  if (!found) {
+    const { text, positions } = readRange(paragraph, 0, paragraph.content.size)
+    const parts = splitSentences(text)
+    found = parts.map(({ start, end, until, ended }) => {
+      const sentence = text.slice(start, end)
+      return {
+        key: keyOf(sentence),
+        text: sentence,
+        from: positions[start],
+        to: positions[end - 1] + 1,
+        until: positions[until - 1] >= 0 ? positions[until - 1] + 1 : positions[end - 1] + 1,
+        ended,
+      }
+    })
+    pieces.set(paragraph, found)
+  }
+  return found
 }
 
+/** Every sentence that can be checked. Headings, scraps and very long text are left alone. */
+export function findSentences(state: EditorState, maxLength: number): Sentence[] {
+  const cursor = state.selection.head
+  const found: Sentence[] = []
+  state.doc.descendants((node, pos) => {
+    if (node.type.name !== 'paragraph') return
+    const start = pos + 1
+    for (const { key, text, from, to, until, ended } of piecesOf(node)) {
+      if (text.length > maxLength) continue
+      const left = cursor < start + from || cursor > start + until
+      found.push({ key, text, from: start + from, to: start + to, left, complete: ended && cursor === start + to })
+    }
+  })
+  return found
+}
 /** Every check in the note. One check can span several text nodes, for example around bold words. */
 export function findChecks(doc: PMNode): PlacedCheck[] {
   const found = new Map<string, PlacedCheck>()
@@ -149,15 +170,14 @@ export interface TrackedRange {
   to: number
 }
 
-type TrackerMeta = { add: TrackedRange } | { remove: string }
+type TrackerMeta = { add: TrackedRange[] } | { remove: string[] }
 const tracker = new PluginKey<TrackedRange[]>('trackedRanges')
 
 export const trackedRanges = (state: EditorState) => tracker.getState(state) ?? []
-export const track = (tr: Transaction, range: TrackedRange) =>
-  tr.setMeta(tracker, { add: range } satisfies TrackerMeta).setMeta('addToHistory', false)
-export const untrack = (tr: Transaction, id: string) =>
-  tr.setMeta(tracker, { remove: id } satisfies TrackerMeta).setMeta('addToHistory', false)
-
+export const track = (tr: Transaction, ...add: TrackedRange[]) =>
+  tr.setMeta(tracker, { add } satisfies TrackerMeta).setMeta('addToHistory', false)
+export const untrack = (tr: Transaction, ...remove: string[]) =>
+  tr.setMeta(tracker, { remove } satisfies TrackerMeta).setMeta('addToHistory', false)
 export const CheckTracking = Extension.create<{ onCheck: () => void }>({
   name: 'checkTracking',
   priority: 1000, // ahead of the hard break extension, which also uses Ctrl+Enter
@@ -186,8 +206,8 @@ export const CheckTracking = Extension.create<{ onCheck: () => void }>({
               ? ranges.map((r) => ({ ...r, from: tr.mapping.map(r.from, 1), to: tr.mapping.map(r.to, -1) }))
               : ranges
             const meta = tr.getMeta(tracker) as TrackerMeta | undefined
-            if (meta && 'add' in meta) next = [...next, meta.add]
-            if (meta && 'remove' in meta) next = next.filter((r) => r.id !== meta.remove)
+            if (meta && 'add' in meta) next = [...next, ...meta.add]
+            if (meta && 'remove' in meta) next = next.filter((r) => !meta.remove.includes(r.id))
             return next
           },
         },

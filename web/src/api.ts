@@ -39,6 +39,12 @@ export async function request<T>(method: string, path: string, body?: unknown, o
 export const checkText = (text: string, context: string, proofread: boolean) =>
   request<CheckResult>('POST', '/api/check', { text, context, proofread })
 
+/** Several sentences in one request. A result is null if the AI skipped that sentence. */
+export const checkSentences = (sentences: string[], context: string, proofread: boolean) =>
+  request<{ results: (CheckResult | null)[] }>('POST', '/api/check-sentences', { sentences, context, proofread }).then(
+    (r) => r.results,
+  )
+
 export const writeText = (
   action: WritingAction,
   text: string,

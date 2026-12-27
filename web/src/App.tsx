@@ -207,6 +207,8 @@ export function App() {
   const commands: Command[] = [
     { name: 'New note', keys: 'Alt+N', run: newNote },
     { name: 'Check selected text', keys: 'Ctrl+Enter', run: act('check') },
+    { name: 'Check unchecked text', run: act('check-rest') },
+    { name: 'Recheck whole note', run: act('recheck') },
     { name: 'Go to the next thing to review', keys: 'Ctrl+.', run: act('review') },
     { name: 'Summarise', run: act('summarise') },
     { name: 'Rewrite', run: act('rewrite') },

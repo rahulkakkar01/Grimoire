@@ -209,3 +209,42 @@ def test_gemini_blocked_and_cut_off(google):
 def test_gemini_rewrite(google):
     google.reply(" Clear. ")
     assert client.post("/api/rewrite", json={"text": "Unclear."}).json() == {"text": "Clear."}
+
+
+# --- Checking several sentences at once ---
+
+
+def check_sentences(*sentences, **options):
+    return client.post("/api/check-sentences", json={"sentences": sentences} | options)
+
+
+def entry(number, **overrides):
+    return json.loads(answer(**overrides).text) | {"sentence": number}
+
+
+def test_sentences_get_their_own_results_in_order(google):
+    fix = {"wrong": "1899", "right": "1889", "kind": "fact"}
+    wrong = entry(2, verdict="wrong", correction="It opened in 1889.", fixes=[fix])
+    google.reply(json.dumps({"results": [wrong, entry(1)]}))
+    results = check_sentences("Paris is in France.", "It opened in 1899.").json()["results"]
+    assert [r["verdict"] for r in results] == ["correct", "wrong"]
+    assert results[1]["fixes"] == [fix]
+    assert len(google.calls) == 1
+
+
+def test_bad_entries_only_cost_their_own_sentence(google):
+    entries = [entry(1), entry(1, verdict="wrong"), entry(9), {"sentence": 2, "verdict": "maybe"}]
+    google.reply(json.dumps({"results": entries}))
+    results = check_sentences("Paris is in France.", "It opened in 1889.").json()["results"]
+    assert results[0]["verdict"] == "correct" and results[1] is None
+
+
+@pytest.mark.parametrize("reply", ["not json", "{}", '{"results": [1]}'])
+def test_unreadable_sentence_results_are_an_error(google, reply):
+    google.reply(reply)
+    assert check_sentences("Paris is in France.").status_code == 502
+
+
+def test_sentences_with_claude_keep_sources(claude):
+    claude.reply(search([PAGE]), NS(type="text", text=json.dumps({"results": [entry(1)]})))
+    assert check_sentences("It opened in 1889.").json()["results"][0]["sources"][0]["url"] == PAGE.url

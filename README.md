@@ -2,7 +2,7 @@
 
 A notebook that checks what you write. The AI finds wrong facts, fixes spelling, and helps shape rough notes.
 
-- **Check** the text you select, or switch on **Auto-correct** to have each paragraph checked when you pause typing.
+- **Check** the text you select, or switch on **Auto-correct** to have each sentence checked once, when you finish it. It is only checked again if you edit it or ask for a recheck.
   Spelling and grammar are fixed at once (Ctrl+Z undoes it); wrong facts turn red and wait for your click. Amber means
   it can't be confirmed. Correct text turns green for a moment, then the colour fades.
 - **Summarise, Rewrite, Expand** and **Prettify** work on the selection or the whole note, always with a preview.
@@ -25,8 +25,8 @@ sources and recent facts may be judged wrongly.
 
 Notes are JSON files in the `notes` folder (set `GRIMOIRE_NOTES` to use another); copy that folder to back them up. Settings
 are kept in the browser. Text you check or change with AI is sent to Google or Anthropic, along with the surrounding
-paragraph for checks (or, with auto-correct, up to 4,000 characters before it). Auto-correct uses one AI request per
-paragraph each time it changes.
+paragraph for checks (or, with auto-correct, up to 4,000 characters before it). Auto-correct puts sentences
+finished close together in one AI request.
 
 ## Develop
 

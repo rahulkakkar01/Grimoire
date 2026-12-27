@@ -9,6 +9,7 @@ const SAFE_SIZE = 60_000
 export interface NoteContent {
   doc: JSONContent
   text: string
+  checked?: string[]
 }
 
 /** Where notes are kept: the server, or a stand-in for tests. Errors carry the HTTP status. */
@@ -62,7 +63,7 @@ export function createNoteSaver({ note, store, read, onSaved, onMoved, onState, 
   const send = async () => {
     const content = read()
     const body = JSON.stringify(content.doc)
-    survivesClosing = new TextEncoder().encode(body + JSON.stringify(content.text)).length < SAFE_SIZE
+    survivesClosing = new TextEncoder().encode(body + JSON.stringify([content.text, content.checked])).length < SAFE_SIZE
     unsaved = false
     try {
       const meta = await store.save(id, { ...content, rev }, survivesClosing)

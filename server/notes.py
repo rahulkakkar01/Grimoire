@@ -26,6 +26,7 @@ class Content(BaseModel):
     doc: dict
     text: str
     rev: int  # the version this edit started from; 0 for a new note
+    checked: list[str] | None = Field(default=None, max_length=50000)  # fingerprints of checked sentences
 
 
 class Details(BaseModel):
@@ -84,8 +85,21 @@ def all_notes() -> list[dict]:
     return notes
 
 
+def to_review(node: dict, found: set[str] | None = None) -> set[str]:
+    """Ids of the checks in a note that are waiting for a decision."""
+    found = set() if found is None else found
+    for mark in node.get("marks") or []:
+        check = (mark.get("attrs") or {}).get("check") if mark.get("type") == "factCheck" else None
+        if check and check.get("verdict") != "correct":
+            found.add(check.get("id"))
+    for child in node.get("content") or []:
+        to_review(child, found)
+    return found
+
+
 def summary(note: dict) -> dict:
-    return {key: value for key, value in note.items() if key != "doc"}
+    kept = {key: value for key, value in note.items() if key not in ("doc", "checked")}
+    return kept | {"review": len(to_review(note.get("doc") or {}))}
 
 
 def read_folders() -> list[str]:
@@ -132,6 +146,8 @@ def save_note(note_id: NoteId, content: Content) -> dict:
         if note["rev"] != content.rev:
             raise HTTPException(409, "This note was changed somewhere else.")
         note |= {"doc": content.doc, "text": content.text, "rev": content.rev + 1, "updated": now()}
+        if content.checked is not None:
+            note["checked"] = content.checked
         write_json(note_path(note_id), note)
         if not (home() / "library.json").exists():
             write_folders([])

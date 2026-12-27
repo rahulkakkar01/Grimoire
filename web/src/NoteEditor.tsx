@@ -4,13 +4,14 @@ import { TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type ReactNode, type Ref } from 'react'
-import { checkText, writeText, type WritingAction } from './api'
+import { checkSentences, checkText, writeText, type WritingAction } from './api'
+import { createAutoCheck, type AutoCheck, type AutoCheckStatus, type Sentence } from './autoCheck'
 import { CheckCard } from './CheckCard'
 import {
   CheckTracking,
   FactCheck,
   findChecks,
-  nextParagraph,
+  findSentences,
   readRange,
   replaceWords,
   track,
@@ -32,10 +33,9 @@ import { Icon, Menu } from './ui'
 
 const MAX_CHECK = 2000
 const MAX_WRITE = 60000
-const AUTO_GAP = 4000 // between requests, to stay inside free per-minute limits
 const FADE_AFTER = 2600 // matches the fade in styles.css
 
-export type EditorAction = 'check' | 'review' | 'markdown' | 'pdf' | 'copy' | WritingAction
+export type EditorAction = 'check' | 'check-rest' | 'recheck' | 'review' | 'markdown' | 'pdf' | 'copy' | WritingAction
 
 export interface EditorHandle {
   /** Save now. False if it couldn't be saved. */
@@ -84,14 +84,19 @@ export function NoteEditor(props: Props) {
   const editorRef = useRef<Editor | null>(null)
   const latest = useRef(settings)
   latest.current = settings
-  const auto = useRef({ running: false, timer: 0, lastEdit: 0, done: new Set<string>() })
+  const auto = useRef<AutoCheck | null>(null)
+  const [autoStatus, setAutoStatus] = useState<AutoCheckStatus>({ unchecked: 0, asked: 0 })
   const callbacks = useRef({ onSaved, onMoved })
   callbacks.current = { onSaved, onMoved }
   const [saver] = useState(() =>
     createNoteSaver({
       note,
       store: { save: saveNote, load: fetchNote },
-      read: () => ({ doc: editorRef.current!.getJSON(), text: plainText(editorRef.current!) }),
+      read: () => ({
+        doc: editorRef.current!.getJSON(),
+        text: plainText(editorRef.current!),
+        checked: auto.current?.checkedKeys(),
+      }),
       onSaved: (meta) => callbacks.current.onSaved(meta),
       onMoved: (move) => callbacks.current.onMoved(move),
       onState: (state, error) => {
@@ -118,18 +123,35 @@ export function NoteEditor(props: Props) {
     }
   }, [])
 
-  /** Put a finished check into the note. Auto-correct also fixes spelling and grammar here; facts wait for a click. */
+  /** Sentences touched by a range don't need checking again. */
+  const markSentences = useCallback((editor: Editor, from: number, to: number, whole = false) => {
+    const inside = (s: Sentence) => (whole ? s.from >= from && s.to <= to : s.from < to && s.to > from)
+    auto.current?.markChecked(findSentences(editor.state, MAX_CHECK).filter(inside).map((s) => s.key))
+  }, [])
+
+  /**
+   * Put a finished check into the note. With `proofread`, spelling and grammar are fixed here; facts wait for a click.
+   * Gives back what was changed.
+   */
   const placeResult = useCallback(
-    (editor: Editor, range: { from: number; to: number }, result: CheckResult, isAuto: boolean) => {
+    (editor: Editor, range: { from: number; to: number }, result: CheckResult, { isAuto, proofread }: { isAuto: boolean; proofread: boolean }) => {
       const tr = closeHistory(editor.state.tr) // its own undo step
-      const language = isAuto ? result.fixes.filter((f) => f.kind === 'language') : []
+      const language = proofread ? result.fixes.filter((f) => f.kind === 'language') : []
       const fixed = replaceWords(tr, range.from, range.to, language)
       const end = tr.mapping.map(range.to)
       const checkedText = readRange(tr.doc, range.from, end).text
       const type = editor.schema.marks.factCheck
       tr.removeMark(range.from, end, type)
 
-      // Opinions and plans have nothing to confirm, so auto-correct leaves them unmarked.
+      // A spelling fix can change the words a fact fix points at. Then only the full correction is safe.
+      const facts = result.fixes.filter((f) => f.kind !== 'language')
+      let fixes = facts.filter((f) => checkedText.split(f.wrong).length === 2)
+      if (fixes.length < facts.length) {
+        const { correction } = result
+        fixes = correction && !checkedText.includes('\n') ? [{ wrong: checkedText, right: correction }] : []
+      }
+
+      // Opinions and plans have nothing to confirm, so automatic checks leave them unmarked.
       const nothingToCheck = isAuto && result.verdict === 'unsure' && result.checkable === false
       const verdict = nothingToCheck && fixed.length ? 'correct' : result.verdict
       const changed = fixed.length ? `Changed ${describeFixes(fixed)}. ` : ''
@@ -138,7 +160,7 @@ export function NoteEditor(props: Props) {
         id: crypto.randomUUID(),
         verdict,
         explanation: changed + result.explanation,
-        fixes: result.fixes.filter((f) => !language.includes(f) && checkedText.includes(f.wrong)),
+        fixes,
         checkedText,
       }
       const marked = !nothingToCheck || fixed.length > 0
@@ -149,16 +171,14 @@ export function NoteEditor(props: Props) {
         const { from, to } = editor.state.selection
         if (from < end && to > range.from) tr.setSelection(TextSelection.create(tr.doc, end))
       }
-      if (isAuto) auto.current.done.add(checkedText)
       if (tr.docChanged) editor.view.dispatch(tr)
+      markSentences(editor, range.from, end, true)
       if (marked) drawHighlight(editor, check.id)
       setAnnouncement(`${VERDICTS[verdict].label}. ${check.explanation}`)
-      if (fixed.length) say(`${changed}Press Ctrl+Z to undo.`)
-      else if (!isAuto && verdict === 'correct') say(`Correct. ${check.explanation}`)
+      return fixed
     },
-    [say],
+    [markSentences],
   )
-
   const runCheck = useCallback(async () => {
     const editor = editorRef.current
     if (!editor) return
@@ -181,7 +201,8 @@ export function NoteEditor(props: Props) {
       editor.view.dispatch(untrack(editor.state.tr, id))
       const unchanged = range && range.from < range.to && readRange(editor.state.doc, range.from, range.to).text === text
       if (!unchanged) return say('The text changed while it was being checked. Select it and check again.')
-      placeResult(editor, range, result, false)
+      placeResult(editor, range, result, { isAuto: false, proofread: false })
+      if (result.verdict === 'correct') say(`Correct. ${result.explanation}`)
     } catch (error) {
       if (editor.isDestroyed) return
       editor.view.dispatch(untrack(editor.state.tr, id))
@@ -189,55 +210,52 @@ export function NoteEditor(props: Props) {
     }
   }, [placeResult, say])
 
-  /** Checks waiting paragraphs one at a time. */
-  const runAuto = useCallback(async () => {
-    const editor = editorRef.current
-    const state = auto.current
-    const isOn = () => latest.current.mode === 'auto'
-    if (!editor || !isOn() || state.running) return
-    state.running = true
-    try {
-      while (isOn() && !editor.isDestroyed) {
-        const stillTyping = Date.now() - state.lastEdit < latest.current.delay * 1000
-        const next = nextParagraph(editor.state, state.done, MAX_CHECK, stillTyping)
-        if (!next) break
-        const { text, from, to } = next
-        state.done.add(text) // never sent twice, so an undone correction stays undone
-        const id = crypto.randomUUID()
-        const context = readRange(editor.state.doc, 0, to).text.slice(-4000)
-        editor.view.dispatch(track(editor.state.tr, { id, kind: 'checking', from, to }))
-        try {
-          const result = await checkText(text, context, true)
-          if (editor.isDestroyed) return
-          const range = trackedRanges(editor.state).find((r) => r.id === id)
-          editor.view.dispatch(untrack(editor.state.tr, id))
-          if (!isOn()) return
-          // If it was edited meanwhile, it comes round again as a new paragraph.
-          if (range && range.from < range.to && readRange(editor.state.doc, range.from, range.to).text === text) {
-            placeResult(editor, range, result, true)
-          }
-        } catch (error) {
-          if (editor.isDestroyed) return
-          editor.view.dispatch(untrack(editor.state.tr, id))
-          if (isOn()) say(messageOf(error), true)
-          return // wait for the next edit rather than repeat a failing request
-        }
-        await new Promise((resolve) => setTimeout(resolve, AUTO_GAP))
+  /** Checks a few sentences with one request. */
+  const checkBatch = useCallback(
+    async (batch: Sentence[]) => {
+      const editor = editorRef.current!
+      const { doc } = editor.state
+      const ranges = batch.map(({ from, to }) => ({ id: crypto.randomUUID(), kind: 'checking' as const, from, to }))
+      const ids = ranges.map((r) => r.id)
+      const before = readRange(doc, 0, batch[0].from).text.length
+      const context = readRange(doc, 0, batch.at(-1)!.to).text.slice(Math.max(0, before - 1000)).slice(0, 20000)
+      const isAuto = () => latest.current.mode === 'auto'
+      editor.view.dispatch(track(editor.state.tr, ...ranges))
+      try {
+        const results = await checkSentences(batch.map((s) => s.text), context, isAuto())
+        const changes: Fix[] = []
+        const done = batch.map((sentence, i) => {
+          const result = results[i]
+          if (!result || editor.isDestroyed) return false
+          // Switched off meanwhile: only finish what was asked for by hand.
+          if (!isAuto() && !auto.current?.isAsked(sentence.key)) return false
+          const range = trackedRanges(editor.state).find((r) => r.id === ids[i])
+          // If it was edited meanwhile, it comes round again as a new sentence.
+          if (!range || range.from >= range.to || readRange(editor.state.doc, range.from, range.to).text !== sentence.text) return false
+          changes.push(...placeResult(editor, range, result, { isAuto: true, proofread: isAuto() }))
+          return true
+        })
+        if (changes.length) say(`Changed ${describeFixes(changes)}. Press Ctrl+Z to undo.`)
+        return done
+      } finally {
+        if (!editor.isDestroyed) editor.view.dispatch(untrack(editor.state.tr, ...ids))
       }
-    } finally {
-      state.running = false
-    }
-  }, [placeResult, say])
+    },
+    [placeResult, say],
+  )
 
   const changeMode = (mode: Settings['mode']) => {
     onSettings({ mode })
     latest.current = { ...latest.current, mode }
-    if (mode === 'auto') {
-      auto.current.done.clear() // turning it on covers what's already written
-      void runAuto()
-    }
+    auto.current?.switched()
   }
 
+  const checkRest = () => {
+    if (!auto.current?.checkRest()) say('Every sentence in this note has been checked.')
+  }
+  const recheck = () => {
+    if (!auto.current?.recheckAll()) say('There are no full sentences to check yet.')
+  }
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -258,28 +276,34 @@ export function NoteEditor(props: Props) {
     autofocus: note.text.trim() ? false : 'end',
     editorProps: { attributes: { 'aria-label': 'Note', class: 'note' } },
     onCreate: ({ editor }) => {
-      // Opening a note shouldn't send all of it to the AI, only what's edited from now on.
-      editor.state.doc.descendants((node) => {
-        if (node.type.name === 'paragraph') auto.current.done.add(readRange(node, 0, node.content.size).text.trim())
+      auto.current = createAutoCheck({
+        checked: note.checked ?? [],
+        sentences: () => findSentences((editorRef.current ?? editor).state, MAX_CHECK),
+        check: checkBatch,
+        isOn: () => latest.current.mode === 'auto',
+        delay: () => latest.current.delay * 1000,
+        onChecked: () => saver.changed(),
+        onStatus: setAutoStatus,
+        onError: (error) => say(`${messageOf(error)} Checking will carry on by itself.`, true),
       })
+      if (!note.checked) for (const { from, to } of findChecks(editor.state.doc)) markSentences(editor, from, to, true)
       fadeCorrect(editor)
     },
     onUpdate: ({ editor }) => {
       saver.changed()
-      auto.current.lastEdit = Date.now()
-      clearTimeout(auto.current.timer)
-      auto.current.timer = window.setTimeout(runAuto, latest.current.delay * 1000 + 50)
+      auto.current?.edited()
       fadeCorrect(editor)
       setTyping(true)
       clearTimeout(typingTimer.current)
       typingTimer.current = window.setTimeout(() => setTyping(false), 1500)
     },
+    onSelectionUpdate: () => auto.current?.moved(),
   })
   editorRef.current = editor
 
   useEffect(
     () => () => {
-      clearTimeout(auto.current.timer)
+      auto.current?.close()
       clearTimeout(typingTimer.current)
       clearTimeout(hoverTimer.current)
       request.current?.abort()
@@ -357,33 +381,39 @@ export function NoteEditor(props: Props) {
     const placed = card && findChecks(editor.state.doc).find((p) => p.check.id === card.id)
     closeCard()
     if (!placed) return
-    const tr = closeHistory(editor.state.tr)
-    const fixed = replaceWords(tr, placed.from, placed.to, placed.check.fixes)
+    const { check, from, to } = placed
+    let tr = closeHistory(editor.state.tr)
+    let fixed = replaceWords(tr, from, to, check.fixes)
+    let complete = fixed.length === check.fixes.length
+    if (!complete && check.correction && !check.checkedText.includes('\n')) {
+      // The fixes overlap, so swap the whole text rather than half of it.
+      tr = closeHistory(editor.state.tr)
+      fixed = replaceWords(tr, from, to, [{ wrong: check.checkedText, right: check.correction }])
+      complete = fixed.length === 1
+    }
     if (fixed.length) {
-      const end = tr.mapping.map(placed.to)
-      const check: Check = {
-        ...placed.check,
+      const end = tr.mapping.map(to)
+      const next: Check = {
+        ...check,
         id: crypto.randomUUID(),
-        verdict: 'correct',
+        verdict: complete ? 'correct' : 'unsure',
+        explanation: complete ? check.explanation : 'Only part of this could be fixed. Select it and check again.',
         correction: null,
         fixes: [],
-        checkedText: readRange(tr.doc, placed.from, end).text,
+        checkedText: readRange(tr.doc, from, end).text,
       }
-      tr.removeMark(placed.from, end, placed.mark.type).addMark(placed.from, end, placed.mark.type.create({ check }))
-      const $from = tr.doc.resolve(placed.from)
-      auto.current.done.add(readRange(tr.doc, $from.start(), $from.end()).text.trim())
+      tr.removeMark(from, end, placed.mark.type).addMark(from, end, placed.mark.type.create({ check: next }))
       editor.view.dispatch(tr)
-      drawHighlight(editor, check.id)
-    }
-    editor.commands.focus()
+      markSentences(editor, from, end)
+      drawHighlight(editor, next.id)
+    }    editor.commands.focus()
   }
 
   const ignoreCheck = () => {
     const placed = card && findChecks(editor.state.doc).find((p) => p.check.id === card.id)
     closeCard()
     if (placed) {
-      const $from = editor.state.doc.resolve(placed.from)
-      auto.current.done.add(readRange(editor.state.doc, $from.start(), $from.end()).text.trim())
+      markSentences(editor, placed.from, placed.to)
       editor.view.dispatch(editor.state.tr.removeMark(placed.from, placed.to, placed.mark).setMeta('addToHistory', false))
     }
     editor.commands.focus()
@@ -483,6 +513,8 @@ export function NoteEditor(props: Props) {
 
   const run = (action: EditorAction) => {
     if (action === 'check') void runCheck()
+    else if (action === 'check-rest') checkRest()
+    else if (action === 'recheck') recheck()
     else if (action === 'review') review()
     else if (action === 'markdown') downloadMarkdown()
     else if (action === 'pdf') print()
@@ -501,6 +533,17 @@ export function NoteEditor(props: Props) {
           <button type="button" className="to-review" title="Go to the next one (Ctrl+.)" onClick={review}>
             {toReview.length} to review
           </button>
+        )}
+        {autoStatus.asked > 0 ? (
+          <button type="button" className="button button-quiet" onClick={() => auto.current?.stop()}>
+            Checking {autoStatus.asked} {autoStatus.asked === 1 ? 'sentence' : 'sentences'}. Stop
+          </button>
+        ) : (
+          autoStatus.unchecked > 0 && (
+            <button type="button" className="button button-quiet" title="Send them to the AI, once each" onClick={checkRest}>
+              Check {autoStatus.unchecked} unchecked
+            </button>
+          )
         )}
         <div className="top-end">
           <ModeToggle mode={settings.mode} onChange={changeMode} />
@@ -604,7 +647,7 @@ function drawHighlight(editor: Editor, id: string) {
 function ModeToggle({ mode, onChange }: { mode: Settings['mode']; onChange: (mode: Settings['mode']) => void }) {
   const options = [
     { value: 'selection', name: 'Selected text', hint: 'Only check text you select' },
-    { value: 'auto', name: 'Auto-correct', hint: 'Fix spelling and check facts whenever you pause typing' },
+    { value: 'auto', name: 'Auto-correct', hint: 'Fix spelling and check the facts of each sentence once, as you finish it' },
   ] as const
   return (
     <div className="mode" role="group" aria-label="What to check" data-tour="mode" onMouseDown={(e) => e.preventDefault()}>

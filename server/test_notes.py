@@ -84,3 +84,17 @@ def test_unreadable_note_is_skipped_but_kept(folder):
 def test_only_note_ids_and_local_hosts_are_accepted():
     assert client.get("/api/notes/library").status_code == 422
     assert client.get("/api/notes", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_checked_sentences_are_kept_and_reviews_counted():
+    def text(check_id, verdict):
+        mark = {"type": "factCheck", "attrs": {"check": {"id": check_id, "verdict": verdict}}}
+        return {"type": "text", "text": "x", "marks": [mark]}
+
+    parts = [text("a", "wrong"), text("a", "wrong"), text("b", "unsure"), text("c", "correct")]
+    doc = {"type": "doc", "content": [{"type": "paragraph", "content": parts}]}
+    url = f"/api/notes/{uuid4()}"
+    saved = client.put(url, json={"doc": doc, "text": "x", "rev": 0, "checked": ["k1"]}).json()
+    assert saved["review"] == 2 and "checked" not in saved
+    client.put(url, json={"doc": doc, "text": "y", "rev": 1})
+    assert client.get(url).json()["checked"] == ["k1"]
