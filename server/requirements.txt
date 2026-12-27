@@ -3,3 +3,5 @@ fastapi
 httpx
 uvicorn
 python-dotenv
+pypdfium2
+pillow

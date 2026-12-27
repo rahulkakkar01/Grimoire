@@ -18,7 +18,8 @@ log = logging.getLogger("grimoire")
 router = APIRouter(prefix="/api")
 lock = threading.Lock()
 
-NoteId = Annotated[str, UrlPath(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
+ID_PATTERN = r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+NoteId = Annotated[str, UrlPath(pattern=ID_PATTERN)]
 FolderName = Annotated[str, Field(min_length=1, max_length=60)]
 
 
@@ -34,6 +35,7 @@ class Details(BaseModel):
 
     name: str | None = Field(default=None, max_length=200)
     folder: FolderName | None = None
+    book: Annotated[str, Field(pattern=ID_PATTERN)] | None = None
     tags: list[str] = Field(default=[], max_length=20)
     pinned: bool = False
     trashed: bool = False
@@ -97,9 +99,32 @@ def to_review(node: dict, found: set[str] | None = None) -> set[str]:
     return found
 
 
+def preview(doc: dict) -> list[dict]:
+    """The first few lines, so cards can show bullets as bullets."""
+    lines: list[dict] = []
+
+    def words(node: dict) -> str:
+        return node.get("text") or "".join(" " if c.get("type") == "hardBreak" else words(c) for c in node.get("content") or [])
+
+    def visit(node: dict, kind: str) -> None:
+        for child in node.get("content") or []:
+            if len(lines) == 7:
+                return
+            if child.get("type") in ("paragraph", "heading"):
+                text = words(child).strip()
+                if text:
+                    lines.append({"kind": "heading" if child["type"] == "heading" else kind, "text": text[:160]})
+            else:
+                visit(child, "item" if child.get("type") == "listItem" else kind)
+
+    visit(doc, "text")
+    return lines
+
+
 def summary(note: dict) -> dict:
     kept = {key: value for key, value in note.items() if key not in ("doc", "checked")}
-    return kept | {"review": len(to_review(note.get("doc") or {}))}
+    doc = note.get("doc") or {}
+    return {"book": None} | kept | {"review": len(to_review(doc)), "preview": preview(doc)}
 
 
 def read_folders() -> list[str]:
@@ -168,6 +193,8 @@ def change_details(note_id: NoteId, details: Details) -> dict:
             changes["name"] = (changes["name"] or "").strip() or None
         if changes.get("folder") and changes["folder"] not in read_folders():
             raise HTTPException(404, "That folder no longer exists.")
+        if changes.get("book") and not (home() / "books" / f"{changes['book']}.json").exists():
+            raise HTTPException(404, "That book was removed.")
         note |= changes
         write_json(note_path(note_id), note)
         return summary(note)
