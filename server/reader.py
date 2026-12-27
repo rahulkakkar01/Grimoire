@@ -232,6 +232,19 @@ def warm_up(book_id: str) -> None:
 # --- Routes ---
 
 
+@router.get("/{book_id}/about")
+def about(book_id: books.BookId) -> dict:
+    """What the AI noted while reading, for the book's page: a summary of each part, and a few points from all over."""
+    books.read_details(book_id)
+    try:
+        parts = [p for p in json.loads(digest_path(book_id).read_text(encoding="utf-8"))["parts"] if p]
+    except FileNotFoundError:
+        return {"summary": [], "points": []}
+    points = [point["text"] for p in parts for point in p["points"]]
+    few = min(len(points), 5)
+    return {"summary": [p["summary"] for p in parts], "points": [points[i * len(points) // few] for i in range(few)]}
+
+
 @router.post("/file")
 async def upload(
     request: Request,

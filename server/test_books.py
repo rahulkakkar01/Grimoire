@@ -321,6 +321,17 @@ def test_a_book_waits_until_it_is_read(ai):
     assert points and all(p["section"] != 999 for p in points)
 
 
+def test_the_book_page_shows_what_was_learned(ai):
+    book = upload(LONG).json()
+    assert client.get(f"/api/books/{book['id']}/about").json() == {"summary": [], "points": []}
+    asyncio.run(reader.read(book["id"]))
+    about = client.get(f"/api/books/{book['id']}/about").json()
+    assert about["summary"] == ["Summary 1.", "Summary 2.", "Summary 3."]
+    assert about["points"] == [f"A lamplighter took over in part {i}." for i in (1, 2, 3)]
+    client.delete(f"/api/books/{book['id']}")
+    assert client.get(f"/api/books/{book['id']}/about").status_code == 404
+
+
 def test_reading_goes_on_after_a_limit_and_after_a_restart(ai):
     book = upload(LONG).json()
     ai["next"] += [json.dumps({"summary": "One.", "points": []})]

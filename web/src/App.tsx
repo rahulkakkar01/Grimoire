@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Backdrop } from './Backdrop'
 import { BookPage, BooksPage } from './BookPages'
 import { addBook, changeBook, fetchBooks, readAgain, removeBook, uploadBook, useAnyway, type Book } from './books'
 import { CommandMenu, type Command } from './CommandMenu'
@@ -34,7 +35,7 @@ import { SettingsPanel } from './SettingsPanel'
 import { Sidebar } from './Sidebar'
 import { TaskList, type TaskActions } from './Tasks'
 import { Tour } from './Tour'
-import { IconButton } from './ui'
+import { BackLink, IconButton } from './ui'
 import { WELCOME } from './welcome'
 import { addTask, changeTask, fetchWorkspace, removeTask, saveName, saveScratch, type Workspace } from './workspace'
 
@@ -252,6 +253,7 @@ export function App() {
   }
 
   const inNote = Boolean(note)
+  const hasSidebar = page.name !== 'note' && page.name !== 'book'
   const commands: Command[] = [
     { name: 'New note', keys: 'Alt+N', run: newNote },
     { name: 'New book', run: () => setForm({ kind: 'book', book: null }) },
@@ -277,7 +279,9 @@ export function App() {
     { name: 'Go to Books', run: () => go({ name: 'books' }) },
     { name: 'Go to Tasks', run: () => go({ name: 'tasks' }) },
     { name: 'Go to Trash', run: () => go({ name: 'notes', view: { kind: 'trash' } }) },
-    { name: settings.sidebar ? 'Make the sidebar smaller' : 'Make the sidebar bigger', keys: 'Ctrl+\\', run: toggleSidebar },
+    ...(hasSidebar
+      ? [{ name: settings.sidebar ? 'Make the sidebar smaller' : 'Make the sidebar bigger', keys: 'Ctrl+\\', run: toggleSidebar }]
+      : []),
     { name: 'Settings', keys: 'Ctrl+,', run: () => setPanel('settings') },
     { name: 'Take the tour', run: startTour },
   ]
@@ -289,7 +293,7 @@ export function App() {
     const key = e.key.toLowerCase()
     const action =
       ctrl && !e.shiftKey && (key === 'k' || key === 'f') ? () => setPanel('commands')
-      : ctrl && !e.shiftKey && key === '\\' ? toggleSidebar
+      : ctrl && !e.shiftKey && key === '\\' && hasSidebar ? toggleSidebar
       : ctrl && !e.shiftKey && key === ',' ? toggleSettings
       : ctrl && !e.shiftKey && key === '.' && inNote ? act('review')
       : ctrl && e.shiftKey && key === 'f' && inNote ? () => setFocus(!focus)
@@ -367,8 +371,13 @@ export function App() {
               onSaved={putMeta}
               onMoved={followMove}
               say={say}
-              leading={null}
-              trailing={<IconButton icon="focus" label="Focus mode" keys="Ctrl+Shift+F" onClick={() => setFocus(true)} />}
+              leading={<BackLink />}
+              trailing={
+                <>
+                  <IconButton icon="settings" label="Settings" keys="Ctrl+," onClick={toggleSettings} />
+                  <IconButton icon="focus" label="Focus mode" keys="Ctrl+Shift+F" onClick={() => setFocus(true)} />
+                </>
+              }
             />
           )
         )
@@ -377,9 +386,10 @@ export function App() {
           <Overview
             name={name}
             notes={live}
+            books={books}
             tasks={workspace.tasks}
             scratch={workspace.scratch}
-            noteActions={noteActions}
+            onOpenNote={openNote}
             taskActions={taskActions}
             onOpenBook={(id) => go({ name: 'book', id })}
             onNew={(what) => (what === 'note' ? newNote() : setForm(what === 'book' ? { kind: 'book', book: null } : { kind: 'task' }))}
@@ -409,7 +419,8 @@ export function App() {
             key={book.id}
             book={book}
             notes={live}
-            actions={noteActions}
+            onOpenNote={openNote}
+            onSettings={toggleSettings}
             onNewNote={newNote}
             onEdit={() => setForm({ kind: 'book', book })}
             onStatus={(status) => attempt(async () => putBook(await changeBook(book.id, { status })))}
@@ -452,10 +463,10 @@ export function App() {
   }
 
   return (
-    <div className={`app${settings.sidebar ? '' : ' small-sidebar'}${focus ? ' is-focused' : ''}${menuOpen ? ' menu-open' : ''}`}>
+    <div className={`app${settings.sidebar ? '' : ' small-sidebar'}${hasSidebar ? '' : ' no-sidebar'}${focus ? ' is-focused' : ''}${menuOpen ? ' menu-open' : ''}`}>
+      <Backdrop art={settings.art} theme={settings.theme} />
       <Sidebar
         page={page}
-        name={name}
         settingsOpen={panel === 'settings'}
         onGo={go}
         onSearch={() => (setMenuOpen(false), setPanel('commands'))}

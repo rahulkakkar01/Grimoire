@@ -3,15 +3,16 @@
 A notebook that checks what you write. The AI finds wrong facts, fixes spelling, and helps shape rough notes.
 
 - **Check** the text you select, or switch on **Auto-correct** to have each sentence checked once, when you finish it. It is only checked again if you edit it or ask for a recheck.
-  Spelling and grammar are fixed at once (Ctrl+Z undoes it); wrong facts turn red and wait for your click. Amber means
-  it can't be confirmed. Correct text turns green for a moment, then the colour fades.
+  Spelling and grammar are fixed at once (Ctrl+Z undoes it). Wrong words are crossed out in red, with the correction in
+  the margin: choose **Correct it** or **Keep mine**. A dotted yellow line means it can't be confirmed. Correct text turns
+  green for a moment, then the colour fades. In a narrow window, open the marked text to see the explanation.
 - **Summarise, Rewrite, Expand** and **Prettify** work on the selection or the whole note, always with a preview.
 - **Books:** upload a PDF, EPUB or text file, then pick the book at the top of a note. Facts are checked against the
   book first, with a quote you can open, then against general knowledge. With only a title, the AI uses what it knows
   about the book. PDFs that are scanned pictures are refused, because they have no text to search.
-- The **Overview** page has your recent notes, notes with facts to review, books, tasks and a scratch pad.
+- The **Overview** page has your latest note, earlier notes, a shelf of your books, tasks and a scratch pad.
 - Organise notes with notebooks, tags, pins and search. Deleted notes stay in Trash for 30 days.
-- Settings cover font, text size, page width, line spacing, formatting buttons, rewrite tone,
+- Settings cover the background (five colours, with pixel art, an illustration or neither), font, text size, page width, line spacing, formatting buttons, rewrite tone,
   summary length and the auto-correct delay.
 - Export to Markdown, PDF (through the print window) or the clipboard.
 

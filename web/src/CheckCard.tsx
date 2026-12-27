@@ -13,6 +13,48 @@ interface Props {
 
 const GAP = 8
 
+/** What a verdict rests on. */
+export function Evidence({ check, onReference }: Pick<Props, 'check' | 'onReference'>) {
+  return (
+    <>
+      {check.reference && (
+        <div className="card-reference">
+          <h3>
+            From {check.reference.title}, {check.reference.label}
+          </h3>
+          {check.reference.quote && <blockquote>{check.reference.quote}</blockquote>}
+          <button type="button" className="link" onClick={() => onReference(check.reference!)}>
+            Show the passage
+          </button>
+        </div>
+      )}
+      {check.basis === 'summary' && (
+        <p className="card-quiet">From what the AI learned by reading this book. It didn't find an exact quote.</p>
+      )}
+      {check.basis === 'title' && <p className="card-quiet">From what the AI knows about this book, not from its text.</p>}
+      {check.basis === 'general' && <p className="card-quiet">From general knowledge. The book didn't settle it.</p>}
+
+      {check.sources.length > 0 ? (
+        <div className="card-sources">
+          <h3>{check.sources.length === 1 ? 'Source' : 'Sources'}</h3>
+          <ul>
+            {check.sources.map((source) => (
+              <li key={source.url}>
+                <a href={source.url} target="_blank" rel="noreferrer">
+                  {source.title}
+                </a>
+                <span>{new URL(source.url).hostname.replace(/^www\./, '')}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        check.verdict !== 'unsure' && !check.reference && <p className="card-quiet">No source was cited, so check this one yourself.</p>
+      )}
+    </>
+  )
+}
+
 export function CheckCard({ check, anchor, takeFocus, onReference, onReplace, onIgnore, onClose }: Props) {
   const card = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState({ left: 0, top: 0 })
@@ -54,40 +96,7 @@ export function CheckCard({ check, anchor, takeFocus, onReference, onReplace, on
         </div>
       )}
 
-      {check.reference && (
-        <div className="card-reference">
-          <h3>
-            From {check.reference.title}, {check.reference.label}
-          </h3>
-          {check.reference.quote && <blockquote>{check.reference.quote}</blockquote>}
-          <button type="button" className="link" onClick={() => onReference(check.reference!)}>
-            Show the passage
-          </button>
-        </div>
-      )}
-      {check.basis === 'summary' && (
-        <p className="card-quiet">From what the AI learned by reading this book. It didn't find an exact quote.</p>
-      )}
-      {check.basis === 'title' && <p className="card-quiet">From what the AI knows about this book, not from its text.</p>}
-      {check.basis === 'general' && <p className="card-quiet">From general knowledge. The book didn't settle it.</p>}
-
-      {check.sources.length > 0 ? (
-        <div className="card-sources">
-          <h3>{check.sources.length === 1 ? 'Source' : 'Sources'}</h3>
-          <ul>
-            {check.sources.map((source) => (
-              <li key={source.url}>
-                <a href={source.url} target="_blank" rel="noreferrer">
-                  {source.title}
-                </a>
-                <span>{new URL(source.url).hostname.replace(/^www\./, '')}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : (
-        check.verdict !== 'unsure' && !check.reference && <p className="card-quiet">No source was cited, so check this one yourself.</p>
-      )}
+      <Evidence check={check} onReference={onReference} />
 
       <div className="card-actions">
         {check.verdict === 'wrong' && check.fixes.length > 0 && (

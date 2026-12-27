@@ -44,6 +44,7 @@ export const readAgain = (id: string) => request<Book>('POST', `/api/books/${id}
 export const useAnyway = (id: string) => request<Book>('POST', `/api/books/${id}/use`)
 export const fetchPassage = ({ book, section, start }: Reference) =>
   request<PassageText>('GET', `/api/books/${book}/passage?section=${section}&start=${start}`)
+export const fetchAbout = (id: string) => request<{ summary: string[]; points: string[] }>('GET', `/api/books/${id}/about`)
 export const coverUrl = (book: Book) => `/api/books/${book.id}/cover?v=${book.cover}`
 
 /** Add a book from a file, or give a book that has only a title its file. */

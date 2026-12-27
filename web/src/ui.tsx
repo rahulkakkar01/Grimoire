@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Check,
+  ChevronLeft,
   ChevronsUpDown,
   CircleCheck,
   CircleQuestionMark,
@@ -52,6 +53,7 @@ const ICONS = {
   updown: ChevronsUpDown,
   menu: MenuIcon,
   upload: Upload,
+  back: ChevronLeft,
 }
 
 export type IconName = keyof typeof ICONS
@@ -60,6 +62,14 @@ export function Icon({ name }: { name: IconName }) {
   const Shape = ICONS[name]
   return <Shape className="icon" strokeWidth={1.7} aria-hidden="true" />
 }
+
+/** For pages without the sidebar. */
+export const BackLink = () => (
+  <a className="back-link" href="#/overview">
+    <Icon name="back" /> Overview
+  </a>
+)
+
 export function IconButton(props: {
   icon: IconName
   label: string

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 const STEPS = [
-  { target: 'notes', title: 'Your notes', text: 'Suggested shows the notes with facts that need another look.' },
+  { target: 'notes', title: 'Your notes', text: 'The latest one is open at the top. Yellow means it has facts that need another look.' },
   { target: 'books', title: 'The books you take notes on', text: 'Upload a book, then pick it at the top of a note. Your facts are checked against its text.' },
-  { target: 'sidebar', title: 'Find your way around', text: 'Quick Search finds any note, book, task or command.' },
-  { target: 'settings', title: 'Make it yours', text: 'Change the font, text size, page width and AI tone.' },
+  { target: 'sidebar', title: 'Find your way around', text: 'Search finds any note, book, task or command.' },
+  { target: 'settings', title: 'Make it yours', text: 'Pick a background and colour, and change the font, text size and AI tone.' },
 ]
 export function Tour({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0)

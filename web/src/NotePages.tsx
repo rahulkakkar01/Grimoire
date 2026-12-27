@@ -66,7 +66,7 @@ export function FoldersPage({ folders, notes, onOpen, onAdd, onRename, onRemove 
   return (
     <div className="content">
       <header className="page-head">
-        <h1>Notebook</h1>
+        <h1>Notebooks</h1>
         <button type="button" className="pill" onClick={() => setEditing({ folder: null })}>
           <Icon name="plus" /> New notebook
         </button>
@@ -169,7 +169,7 @@ export function HelpPage() {
   return (
     <div className="content help">
       <header className="page-head">
-        <h1>Help Center</h1>
+        <h1>Help</h1>
       </header>
       <section className="panel">
         <h2>How checking works</h2>
@@ -178,8 +178,9 @@ export function HelpPage() {
           checks each sentence once, when you finish it. It checks a sentence again only if you edit it or ask for a recheck.
         </p>
         <p>
-          Red is wrong and amber can't be confirmed. Hover over the text to see why. Green is correct and fades by itself. The AI can
-          make mistakes, so check anything important yourself.
+          Wrong words are crossed out in red, and a dotted yellow line means it can't be confirmed. The reason is beside the text, or
+          appears when you point at it if the window is narrow. Green is correct and fades by itself. The AI can make mistakes, so
+          check anything important yourself.
         </p>
       </section>
       <section className="panel">

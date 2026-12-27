@@ -175,6 +175,17 @@ export const FactCheck = Mark.create({
   },
 })
 
+/** Crosses out just the words a fix would replace, not the whole sentence that was checked. */
+function wrongWords(doc: PMNode, { check, from, to }: PlacedCheck): Decoration[] {
+  if (check.verdict !== 'wrong') return []
+  const { text, positions } = readRange(doc, from, to)
+  return check.fixes.flatMap(({ wrong }) => {
+    const at = text.indexOf(wrong)
+    if (at < 0 || !wrong || wrong.includes('\n')) return []
+    return [Decoration.inline(positions[at], positions[at + wrong.length - 1] + 1, { class: 'crossed-out' })]
+  })
+}
+
 /** A range we follow through edits while Claude is working on it. */
 export interface TrackedRange {
   id: string
@@ -240,6 +251,7 @@ export const CheckTracking = Extension.create<{ onCheck: () => void }>({
                 // Underlining the whole note would say nothing, so only mark partial sources.
                 .filter((r) => r.from < r.to && !(r.kind === 'source' && r.from === 0))
                 .map((r) => Decoration.inline(r.from, r.to, { class: r.kind })),
+              ...findChecks(state.doc).flatMap((placed) => wrongWords(state.doc, placed)),
             ])
           },
         },

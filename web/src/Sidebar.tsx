@@ -4,7 +4,6 @@ import { Icon, Menu, type IconName } from './ui'
 
 interface Props {
   page: Page
-  name: string
   settingsOpen: boolean
   onGo: (page: Page) => void
   onSearch: () => void
@@ -15,26 +14,22 @@ interface Props {
 
 type Item = { label: string; icon: IconName; page: Page; also?: Page['name'][] }
 
-const MAIN: Item[] = [
+const ITEMS: Item[] = [
   { label: 'Overview', icon: 'home', page: { name: 'overview' } },
   { label: 'Notes', icon: 'notes', page: ALL_NOTES, also: ['note'] },
   { label: 'Books', icon: 'books', page: { name: 'books' }, also: ['book'] },
   { label: 'Tasks', icon: 'tasks', page: { name: 'tasks' } },
-  { label: 'Files', icon: 'files', page: { name: 'files' } },
-  { label: 'Templates', icon: 'templates', page: { name: 'templates' } },
-]
-const MORE: Item[] = [
-  { label: 'Notebook', icon: 'folder', page: { name: 'notebook' } },
+  { label: 'Notebooks', icon: 'folder', page: { name: 'notebook' } },
   { label: 'Tags', icon: 'tags', page: { name: 'tags' } },
-  { label: 'Shared with me', icon: 'shared', page: { name: 'shared' } },
+  { label: 'Help', icon: 'help', page: { name: 'help' } },
 ]
 
 export const searchKeys = navigator.platform.startsWith('Mac') ? '⌘F' : 'Ctrl F'
 
-export function Sidebar({ page, name, settingsOpen, onGo, onSearch, onSettings, onRename, onTour }: Props) {
-  const list = (items: Item[]) => (
+export function Sidebar({ page, settingsOpen, onGo, onSearch, onSettings, onRename, onTour }: Props) {
+  const list = (
     <ul>
-      {items.map(({ label, icon, page: target, also }) => (
+      {ITEMS.map(({ label, icon, page: target, also }) => (
         <li key={label}>
           <button
             type="button"
@@ -49,16 +44,15 @@ export function Sidebar({ page, name, settingsOpen, onGo, onSearch, onSettings, 
       ))}
     </ul>
   )
-  const shown = name || 'Grimoire'
   return (
     <nav className="sidebar" aria-label="Main" data-tour="sidebar">
       <Menu
-        label="Your profile"
+        label="Your name and the tour"
         className="profile"
         trigger={
           <>
-            <span className="avatar">{[...shown][0].toUpperCase()}</span>
-            <span className="profile-name">{shown}</span>
+            <span className="avatar">G</span>
+            <span className="profile-name">Grimoire</span>
             <Icon name="updown" />
           </>
         }
@@ -75,27 +69,13 @@ export function Sidebar({ page, name, settingsOpen, onGo, onSearch, onSettings, 
         )}
       </Menu>
       <button type="button" className="quick-search" title={`Quick Search (${searchKeys})`} onClick={onSearch}>
-        <Icon name="search" /> <span>Quick Search</span> <kbd>{searchKeys}</kbd>
+        <Icon name="search" /> <span>Search</span> <kbd>{searchKeys}</kbd>
       </button>
-      <hr />
-      {list(MAIN)}
-      <hr />
-      {list(MORE)}
+      {list}
       <ul className="nav-end">
         <li data-tour="settings">
           <button type="button" className="nav-item" title="Settings" aria-pressed={settingsOpen} onClick={onSettings}>
             <Icon name="settings" /> <span>Settings</span>
-          </button>
-        </li>
-        <li>
-          <button
-            type="button"
-            className="nav-item"
-            title="Help Center"
-            aria-current={page.name === 'help' ? 'page' : undefined}
-            onClick={() => onGo({ name: 'help' })}
-          >
-            <Icon name="help" /> <span>Help Center</span>
           </button>
         </li>
       </ul>

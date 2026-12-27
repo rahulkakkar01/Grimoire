@@ -1,4 +1,6 @@
 export const CHOICES = {
+  theme: ['charcoal', 'plum', 'espresso', 'teal', 'soft'],
+  art: ['hills', 'ship', 'cabin', 'nook', 'clouds', 'arctic', 'pond', 'library', 'stars', 'paper', 'none'],
   font: ['sans', 'serif', 'mono'],
   width: ['narrow', 'normal', 'wide'],
   spacing: ['compact', 'normal', 'relaxed'],
@@ -23,6 +25,8 @@ export const SIZE = { min: 15, max: 26 }
 export const DELAY = { min: 1, max: 10 }
 
 export const DEFAULTS: Settings = {
+  theme: 'charcoal',
+  art: 'hills',
   font: 'sans',
   width: 'normal',
   spacing: 'normal',
@@ -37,6 +41,8 @@ export const DEFAULTS: Settings = {
 }
 
 const KEY = 'margin.settings'
+/** Goes up when the starting font changes, so a saved copy of the old one isn't mistaken for a choice. */
+const FONTS = 2
 
 export function loadSettings(): Settings {
   const settings = { ...DEFAULTS }
@@ -47,6 +53,7 @@ export function loadSettings(): Settings {
   } catch {
     return settings
   }
+  if (saved.fonts !== FONTS && saved.font === 'serif') delete saved.font
   // Ignore anything this version doesn't understand.
   for (const key of Object.keys(DEFAULTS) as (keyof Settings)[]) {
     const value = saved[key]
@@ -58,7 +65,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(settings))
+    localStorage.setItem(KEY, JSON.stringify({ ...settings, fonts: FONTS }))
   } catch {
     // The choices still hold until the page is closed.
   }
@@ -66,6 +73,6 @@ export function saveSettings(settings: Settings) {
 
 export function applySettings(settings: Settings) {
   const root = document.documentElement
-  for (const key of ['font', 'width', 'spacing'] as const) root.dataset[key] = settings[key]
+  for (const key of ['theme', 'font', 'width', 'spacing'] as const) root.dataset[key] = settings[key]
   root.style.setProperty('--note-size', `${settings.size / 16}rem`)
 }

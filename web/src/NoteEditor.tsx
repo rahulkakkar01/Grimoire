@@ -3,7 +3,7 @@ import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from 'react'
 import { ApiError, checkSentences, checkText, writeText, type WritingAction } from './api'
 import { createAutoCheck, type AutoCheck, type AutoCheckStatus, type Sentence } from './autoCheck'
 import { CheckCard } from './CheckCard'
@@ -28,6 +28,7 @@ import { readingLabel, type Book } from './books'
 import { DraftPanel, type Draft } from './DraftPanel'
 import { FormatButtons, SelectionMenu, WRITING } from './formatting'
 import { fetchNote, saveNote, titleOf, type Note, type NoteMeta } from './library'
+import { MarginNotes, type Decision } from './MarginNotes'
 import { createNoteSaver, type Move, type SaveState } from './noteSaver'
 import { blocksToText, textToBlocks, toMarkdown } from './noteText'
 import { PassagePanel } from './PassagePanel'
@@ -36,6 +37,7 @@ import { Icon, Menu } from './ui'
 
 const MAX_CHECK = 2000
 const MAX_WRITE = 60000
+const MARGIN_FITS = 860 // pixels
 const FADE_AFTER = 2600 // matches the fade in styles.css
 
 export type EditorAction = 'check' | 'check-rest' | 'recheck' | 'review' | 'markdown' | 'pdf' | 'copy' | WritingAction
@@ -79,6 +81,9 @@ export function NoteEditor(props: Props) {
   const { ref, note, meta, settings, books, onBook, leading, trailing, onSettings, onSaved, onMoved, say } = props
   const [announcement, setAnnouncement] = useState('')
   const [card, setCard] = useState<OpenCard | null>(null)
+  const [decision, setDecision] = useState<Decision | null>(null)
+  const work = useRef<HTMLDivElement>(null)
+  const [isWide, setIsWide] = useState(false)
   const [passage, setPassage] = useState<Reference | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('saved')
@@ -297,7 +302,9 @@ export function NoteEditor(props: Props) {
       if (!note.checked) for (const { from, to } of findChecks(editor.state.doc)) markSentences(editor, from, to, true)
       fadeCorrect(editor)
     },
-    onUpdate: ({ editor }) => {
+    onUpdate: ({ editor, transaction }) => {
+      // Undo would take back this newer edit instead.
+      if (transaction.getMeta('addToHistory') !== false) setDecision(null)
       saver.changed()
       auto.current?.edited()
       fadeCorrect(editor)
@@ -330,6 +337,16 @@ export function NoteEditor(props: Props) {
     }),
   })
 
+  // --- Margin ---
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setIsWide(entry.contentRect.width >= MARGIN_FITS))
+    observer.observe(work.current!)
+    return () => observer.disconnect()
+  }, [])
+  /** With room beside the text, checks are explained there. Otherwise they open in a card. */
+  const hasMargin = isWide && !draft && !passage
+
   // --- Hover card ---
 
   const openCheck = card && toReview.find((c) => c.id === card.id)
@@ -357,7 +374,7 @@ export function NoteEditor(props: Props) {
 
   const onPointerOver = (event: MouseEvent) => {
     clearTimeout(hoverTimer.current)
-    if ((event.target as Element).closest('.card')) return
+    if (hasMargin || (event.target as Element).closest('.card')) return
     const next = event.buttons ? null : cardAt(event, false)
     hoverTimer.current = window.setTimeout(
       () => setCard((open) => (next && open?.id === next.id ? open : next)),
@@ -369,8 +386,11 @@ export function NoteEditor(props: Props) {
     const next = editor.state.selection.empty ? cardAt(event, false) : null
     if (!next) return
     clearTimeout(hoverTimer.current)
-    setCard(next)
+    if (hasMargin) focusMargin(next.id)
+    else setCard(next)
   }
+  const focusMargin = (id: string) =>
+    work.current!.querySelector<HTMLElement>(`[data-margin-id="${id}"]`)?.focus({ preventScroll: true })
 
   /** Go to the next thing that needs a decision, starting from the cursor. */
   const review = () => {
@@ -382,12 +402,13 @@ export function NoteEditor(props: Props) {
     editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, next.to)))
     const element = editor.view.dom.querySelector<HTMLElement>(`[data-check-id="${next.check.id}"]`)!
     element.scrollIntoView({ block: 'center' })
+    if (hasMargin) return focusMargin(next.check.id)
     // Opened after the scroll event, which closes cards.
     setTimeout(() => setCard({ id: next.check.id, anchor: element.getClientRects()[0], takeFocus: true }), 80)
   }
 
-  const acceptFix = () => {
-    const placed = card && findChecks(editor.state.doc).find((p) => p.check.id === card.id)
+  const acceptFix = (id: string) => {
+    const placed = findChecks(editor.state.doc).find((p) => p.check.id === id)
     closeCard()
     if (!placed) return
     const { check, from, to } = placed
@@ -415,17 +436,31 @@ export function NoteEditor(props: Props) {
       editor.view.dispatch(tr)
       markSentences(editor, from, end)
       drawHighlight(editor, next.id)
-    }    editor.commands.focus()
+      if (complete) setDecision({ at: from, text: 'Corrected', undo: () => editor.commands.undo() })
+    }
+    editor.commands.focus(null, { scrollIntoView: false })
   }
 
-  const ignoreCheck = () => {
-    const placed = card && findChecks(editor.state.doc).find((p) => p.check.id === card.id)
+  const ignoreCheck = (id: string) => {
+    const placed = findChecks(editor.state.doc).find((p) => p.check.id === id)
     closeCard()
     if (placed) {
       markSentences(editor, placed.from, placed.to)
-      editor.view.dispatch(editor.state.tr.removeMark(placed.from, placed.to, placed.mark).setMeta('addToHistory', false))
+      const { from, to, mark } = placed
+      editor.view.dispatch(editor.state.tr.removeMark(from, to, mark).setMeta('addToHistory', false))
+      const undo = () => {
+        editor.view.dispatch(editor.state.tr.addMark(from, to, mark).setMeta('addToHistory', false))
+        setDecision(null)
+      }
+      setDecision({ at: from, text: 'Kept as written', undo })
     }
-    editor.commands.focus()
+    editor.commands.focus(null, { scrollIntoView: false })
+  }
+
+  const openReference = (reference: Reference) => {
+    closeCard()
+    discardDraft()
+    setPassage(reference)
   }
 
   // --- Summarise, rewrite, expand and prettify ---
@@ -603,20 +638,26 @@ export function NoteEditor(props: Props) {
         </div>
       </header>
 
-      <div className={draft || passage ? 'work work-with-draft' : 'work'}>
-        <main className="sheet" data-tour="note">
+      <div ref={work} className={draft || passage ? 'work work-with-draft' : 'work'}>
+        <main className={hasMargin ? 'sheet with-margin' : 'sheet'} data-tour="note">
           {settings.tools === 'bar' && (
             <div className="format-bar">
               <FormatButtons editor={editor} />
             </div>
           )}
-          <EditorContent editor={editor} className="note-holder" />
-          <SelectionMenu
-            editor={editor}
-            showFormats={settings.tools === 'popup'}
-            onCheck={runCheck}
-            onWrite={(action) => startDraft(action)}
-          />
+          <div className="sheet-body">
+            <EditorContent editor={editor} className="note-holder" />
+            {hasMargin && (
+              <MarginNotes
+                editor={editor}
+                checks={toReview}
+                decision={decision}
+                onReference={openReference}
+                onReplace={acceptFix}
+                onIgnore={ignoreCheck}
+              />
+            )}
+          </div>
         </main>
         {passage && !draft && <PassagePanel reference={passage} onClose={() => setPassage(null)} />}
         {draft && (
@@ -645,18 +686,21 @@ export function NoteEditor(props: Props) {
         </span>
       </footer>
 
-      {card && openCheck && (
+      {/* Outside the blurred sheet, which would shift anything placed against the window. */}
+      <SelectionMenu
+        editor={editor}
+        showFormats={settings.tools === 'popup'}
+        onCheck={runCheck}
+        onWrite={(action) => startDraft(action)}
+      />
+      {card && openCheck && !hasMargin && (
         <CheckCard
           check={openCheck}
           anchor={card.anchor}
           takeFocus={card.takeFocus}
-          onReference={(reference) => {
-            closeCard()
-            discardDraft()
-            setPassage(reference)
-          }}
-          onReplace={acceptFix}
-          onIgnore={ignoreCheck}
+          onReference={openReference}
+          onReplace={() => acceptFix(card.id)}
+          onIgnore={() => ignoreCheck(card.id)}
           onClose={() => {
             closeCard()
             editor.commands.focus()
