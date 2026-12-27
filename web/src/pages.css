@@ -2,22 +2,18 @@
 
 .app {
   position: fixed;
-  inset: 50px;
+  inset: 0;
   display: grid;
   grid-template-columns: 215px minmax(0, 1fr);
   overflow: hidden;
-  border-radius: 20px;
   background: var(--side);
 }
 
 .main {
   position: relative;
   min-width: 0;
-  margin-top: 10px;
   overflow: hidden auto;
-  border: 1px solid var(--line);
-  border-width: 1px 0 0 1px;
-  border-top-left-radius: 16px;
+  border-left: 1px solid var(--line);
   background: var(--sheet);
   scrollbar-color: var(--line) transparent;
 }
@@ -498,8 +494,58 @@
 
 /* Books */
 
+.books-panel {
+  position: relative;
+}
+
+/* Reaches up behind the header, so a book has room to come out. */
 .books-panel .row-scroll {
-  height: 193px;
+  height: 233px;
+  margin-top: -40px;
+  padding: 58px 20px 0;
+  pointer-events: none;
+}
+
+.books-panel .book-tile {
+  pointer-events: auto;
+}
+
+/* A book leans in its slot, pale and half hidden. Pointing at it pulls it out, straight and in full colour. */
+.slot {
+  flex: none;
+  display: block;
+  width: 122px;
+  height: 160px;
+  padding: 14px 0 0 14px;
+  border-bottom: 3px solid var(--line);
+  clip-path: inset(-60px -30px 0 -30px);
+}
+
+.slot-book {
+  position: relative;
+  display: block;
+  width: 100px;
+  border-radius: 6px;
+  transform: translateY(24px) rotate(-8deg);
+  transform-origin: 50% 100%;
+  transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+.slot-book::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: #ffffff38;
+  transition: opacity 0.35s;
+}
+
+.book-tile:is(:hover, :focus-visible) .slot-book {
+  transform: translateY(-16px) scale(1.06);
+}
+
+.book-tile:is(:hover, :focus-visible) .slot-book::after {
+  opacity: 0;
 }
 
 .book-tile {
@@ -521,11 +567,10 @@
   border-radius: 6px;
   object-fit: cover;
   background: var(--card);
-  transition: translate 0.2s;
 }
 
-.book-tile:hover .cover {
-  translate: 0 -4px;
+img.cover {
+  display: block;
 }
 
 .cover-drawn {
@@ -612,6 +657,38 @@
   margin: 12px 0 18px;
   color: var(--ink-soft);
   font-size: 0.9375rem;
+}
+
+.reading {
+  max-width: 34rem;
+  margin-bottom: 18px;
+}
+
+.reading progress {
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.reading progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.reading progress::-webkit-progress-value {
+  background: var(--yellow);
+  transition: width 0.4s;
+}
+
+.reading progress::-moz-progress-bar {
+  background: var(--yellow);
+}
+
+.reading p {
+  margin: 6px 0 10px;
+  font-size: 0.875rem;
 }
 
 .book-actions {
@@ -1002,9 +1079,7 @@ li:hover > .tile small:has(+ *),
 }
 
 .is-focused.app {
-  inset: 0;
   grid-template-columns: minmax(0, 1fr);
-  border-radius: 0;
 }
 
 .is-focused .sidebar {
@@ -1012,9 +1087,7 @@ li:hover > .tile small:has(+ *),
 }
 
 .is-focused .main {
-  margin: 0;
   border: 0;
-  border-radius: 0;
 }
 
 /* Smaller windows */
@@ -1033,10 +1106,6 @@ li:hover > .tile small:has(+ *),
 }
 
 @media (max-width: 80rem), (max-height: 50rem) {
-  .app {
-    inset: 16px;
-  }
-
   .content {
     padding: 28px 32px 32px;
   }
@@ -1060,15 +1129,11 @@ li:hover > .tile small:has(+ *),
 @media (max-width: 48rem) {
   .app,
   .small-sidebar {
-    inset: 0;
     grid-template-columns: minmax(0, 1fr);
-    border-radius: 0;
   }
 
   .main {
-    margin: 0;
     border: 0;
-    border-radius: 0;
   }
 
   .phone-bar {
@@ -1151,7 +1216,8 @@ li:hover > .tile small:has(+ *),
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
-  .cover {
+  .slot-book,
+  .slot-book::after {
     transition: none !important;
   }
 }

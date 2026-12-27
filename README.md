@@ -28,8 +28,9 @@ With Claude, checks search the web and cite sources. With Gemini, the AI judges 
 sources and recent facts may be judged wrongly.
 
 Notes, tasks and books are kept in the `notes` folder (set `GRIMOIRE_NOTES` to use another); copy that folder to back them up. Settings
-are kept in the browser. For a book, its text and cover are kept but not the original file. Your computer
-searches the text, and only a few matching passages are sent with a check. Text you check or change with AI is sent to Google or Anthropic, along with the surrounding
+are kept in the browser. For a book, its text and cover are kept but not the original file. When you
+upload it, the AI reads the whole text once, in parts, and saves a summary and the main points; the book can be used when
+that is done. Each check then sends those, plus the few passages that match. Text you check or change with AI is sent to Google or Anthropic, along with the surrounding
 paragraph for checks (or, with auto-correct, up to 1,000 characters before it). Auto-correct puts sentences
 finished close together in one AI request.
 

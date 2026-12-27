@@ -11,9 +11,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query
 from fastapi import Path as UrlPath
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -80,6 +79,12 @@ def write_details(book: dict) -> dict:
     return book
 
 
+def shown(book: dict) -> dict:
+    """With the reading state filled in. A book with a file can be used once the AI has read it."""
+    state = {"ready": not book["kind"], "progress": None, "problem": None, "skipped": 0}
+    return {key: value for key, value in (state | book).items() if key != "file"}
+
+
 def new_book(title: str, author: str) -> dict:
     book = {"id": str(uuid4()), "title": title, "author": author, "status": "reading", "created": notes.now()}
     return book | {"kind": None, "cover": None}
@@ -91,7 +96,18 @@ def store_file(book: dict, file: BookFile) -> dict:
     if file.cover:
         cover_path(book["id"]).write_bytes(file.cover)
     # The cover's value changes with every upload, so browsers don't show an old one.
-    return write_details(book | {"kind": file.kind, "cover": uuid4().hex[:8] if file.cover else book["cover"]})
+    version = uuid4().hex[:8]
+    state = {"file": version, "ready": False, "progress": None, "problem": None, "skipped": 0}
+    return write_details(book | state | {"kind": file.kind, "cover": version if file.cover else book["cover"]})
+
+
+def add_file(data: bytes, filename: str, title: str, author: str, book_id: str | None) -> dict:
+    file = read_book(data, filename)
+    with notes.lock:
+        if book_id:
+            return shown(store_file(read_details(book_id), file))
+        name = title.strip() or file.title or re.sub(r"[_\s]+", " ", Path(filename).stem).strip() or "Untitled book"
+        return shown(store_file(new_book(name[:200], (author.strip() or file.author or "")[:200]), file))
 
 
 # --- Finding passages ---
@@ -138,6 +154,17 @@ class Index:
                 found[i] += rarity * often * 2.2 / (often + 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average))
         return found
 
+    def best(self, sentences: list[str], context: str, each: int) -> list[int]:
+        """The best few passages for every sentence, in the order of the book."""
+        nearby = self.scores(context[-400:])  # helps when a sentence only says "he" or "there"
+        chosen: set[int] = set()
+        for sentence in sentences:
+            found = self.scores(sentence)
+            for i in found:
+                found[i] += 0.2 * nearby[i]
+            chosen.update(i for i, _ in found.most_common(each))
+        return sorted(chosen)
+
 
 def cut(number: int, section: dict) -> list[Passage]:
     """Pieces of about PASSAGE characters that overlap a little, cut between words."""
@@ -162,19 +189,18 @@ def load_index(path: str, changed: int) -> Index:
     return Index(json.loads(Path(path).read_text(encoding="utf-8"))["sections"])
 
 
-def find_passages(book_id: str, sentences: list[str], context: str) -> list[Passage]:
+def find_passages(book_id: str, sentences: list[str], context: str, hints: list[tuple[int, str]] = []) -> list[Passage]:
     """The best few passages for each sentence. Only these are sent to the AI."""
     path = text_path(book_id)
     index = load_index(str(path), path.stat().st_mtime_ns)
-    nearby = index.scores(context[-400:])  # helps when a sentence only says "he" or "there"
-    each = 4 if len(sentences) == 1 else 3 if len(sentences) <= 3 else 2
-    chosen: dict[int, None] = {}
-    for sentence in sentences:
-        found = index.scores(sentence)
-        for i in found:
-            found[i] += 0.2 * nearby[i]
-        for i, _ in found.most_common(each):
-            chosen[i] = None
+    found = index.best(sentences, context, 4 if len(sentences) == 1 else 3 if len(sentences) <= 3 else 2)
+    chosen = set(found)
+    # The AI's notes use other words than the book, so they can lead to pages the search alone would miss.
+    for section, hint in hints:
+        there = [i for i, p in enumerate(index.passages) if p.section == section]
+        if there and not chosen & set(there):
+            scores = index.scores(hint)
+            chosen.add(max(there, key=lambda i: scores[i]))
     return [index.passages[i] for i in sorted(chosen)]
 
 
@@ -195,7 +221,7 @@ def list_books() -> list[dict]:
     with notes.lock:
         books = []
         for path in home().glob("*.json"):
-            if path.name.endswith(".text.json"):
+            if path.name.endswith((".text.json", ".digest.json")):
                 continue
             try:
                 book = json.loads(path.read_text(encoding="utf-8"))
@@ -203,49 +229,20 @@ def list_books() -> list[dict]:
             except (OSError, ValueError, KeyError, TypeError):
                 log.exception("Skipping unreadable book %s", path.name)
                 continue
-            books.append(book)
+            books.append(shown(book))
         return sorted(books, key=lambda b: b.get("created", ""), reverse=True)
 
 
 @router.post("")
 def add_book(book: NewBook) -> dict:
     with notes.lock:
-        return write_details(new_book(book.title, book.author))
-
-
-@router.post("/file")
-async def upload(
-    request: Request,
-    filename: Annotated[str, Query(max_length=300)],
-    title: Annotated[str, Query(max_length=200)] = "",
-    author: Annotated[str, Query(max_length=200)] = "",
-    book: Annotated[str | None, Query(pattern=notes.ID_PATTERN)] = None,
-) -> dict:
-    """Add a book from a file sent as the raw request body, or give an existing book its file."""
-    # Web pages elsewhere can only send this type after asking, and this server never says yes.
-    if request.headers.get("content-type") != "application/octet-stream":
-        raise HTTPException(415, "Send the file as application/octet-stream.")
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_FILE:
-            raise HTTPException(413, "This file is too large. The limit is 100 MB.")
-    file = await run_in_threadpool(read_book, bytes(data), filename)
-
-    def save() -> dict:
-        with notes.lock:
-            if book:
-                return store_file(read_details(book), file)
-            name = title.strip() or file.title or re.sub(r"[_\s]+", " ", Path(filename).stem).strip() or "Untitled book"
-            return store_file(new_book(name[:200], (author.strip() or file.author or "")[:200]), file)
-
-    return await run_in_threadpool(save)
+        return shown(write_details(new_book(book.title, book.author)))
 
 
 @router.patch("/{book_id}")
 def change_book(book_id: BookId, details: BookDetails) -> dict:
     with notes.lock:
-        return write_details(read_details(book_id) | details.model_dump(exclude_none=True))
+        return shown(write_details(read_details(book_id) | details.model_dump(exclude_none=True)))
 
 
 @router.delete("/{book_id}", status_code=204)
@@ -256,7 +253,7 @@ def remove_book(book_id: BookId) -> None:
         for note in notes.all_notes():
             if note.get("book") == book_id:
                 notes.write_json(notes.note_path(note["id"]), note | {"book": None})
-        for path in (home() / f"{book_id}.json", text_path(book_id), cover_path(book_id)):
+        for path in (home() / f"{book_id}.json", text_path(book_id), cover_path(book_id), home() / f"{book_id}.digest.json"):
             path.unlink(missing_ok=True)
 
 

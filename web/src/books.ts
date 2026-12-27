@@ -11,7 +11,19 @@ export interface Book {
   kind: 'pdf' | 'epub' | 'text' | null
   /** Changes with every new cover. Null means Grimoire draws one. */
   cover: string | null
+  /** A book with a file can be used once the AI has read all of it. */
+  ready: boolean
+  /** Parts read, and parts in total. */
+  progress: [number, number] | null
+  /** Why reading stopped. */
+  problem: string | null
+  /** Parts the AI couldn't read. */
+  skipped: number
 }
+
+/** What to say about a book that can't be used yet. */
+export const readingLabel = ({ progress, problem }: Book) =>
+  problem ? 'Reading stopped' : `Reading… ${progress ? Math.round((100 * progress[0]) / progress[1]) : 0}%`
 
 export interface PassageText {
   title: string
@@ -28,6 +40,8 @@ export const addBook = (title: string, author: string) => request<Book>('POST', 
 export const changeBook = (id: string, change: Partial<Pick<Book, 'title' | 'author' | 'status'>>) =>
   request<Book>('PATCH', `/api/books/${id}`, change)
 export const removeBook = (id: string) => request<void>('DELETE', `/api/books/${id}`)
+export const readAgain = (id: string) => request<Book>('POST', `/api/books/${id}/read`)
+export const useAnyway = (id: string) => request<Book>('POST', `/api/books/${id}/use`)
 export const fetchPassage = ({ book, section, start }: Reference) =>
   request<PassageText>('GET', `/api/books/${book}/passage?section=${section}&start=${start}`)
 export const coverUrl = (book: Book) => `/api/books/${book.id}/cover?v=${book.cover}`

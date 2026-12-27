@@ -4,7 +4,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type ReactNode, type Ref } from 'react'
-import { checkSentences, checkText, writeText, type WritingAction } from './api'
+import { ApiError, checkSentences, checkText, writeText, type WritingAction } from './api'
 import { createAutoCheck, type AutoCheck, type AutoCheckStatus, type Sentence } from './autoCheck'
 import { CheckCard } from './CheckCard'
 import {
@@ -24,7 +24,7 @@ import {
   type Fix,
   type Reference,
 } from './checks'
-import type { Book } from './books'
+import { readingLabel, type Book } from './books'
 import { DraftPanel, type Draft } from './DraftPanel'
 import { FormatButtons, SelectionMenu, WRITING } from './formatting'
 import { fetchNote, saveNote, titleOf, type Note, type NoteMeta } from './library'
@@ -214,7 +214,7 @@ export function NoteEditor(props: Props) {
     } catch (error) {
       if (editor.isDestroyed) return
       editor.view.dispatch(untrack(editor.state.tr, id))
-      say(messageOf(error), true)
+      say(messageOf(error), (error as ApiError).status !== 409)
     }
   }, [placeResult, say])
 
@@ -292,7 +292,7 @@ export function NoteEditor(props: Props) {
         delay: () => latest.current.delay * 1000,
         onChecked: () => saver.changed(),
         onStatus: setAutoStatus,
-        onError: (error) => say(`${messageOf(error)} Checking will carry on by itself.`, true),
+        onError: (error) => say((error as ApiError).status === 409 ? messageOf(error) : `${messageOf(error)} Checking will carry on by itself.`, (error as ApiError).status !== 409),
       })
       if (!note.checked) for (const { from, to } of findChecks(editor.state.doc)) markSentences(editor, from, to, true)
       fadeCorrect(editor)
@@ -548,8 +548,9 @@ export function NoteEditor(props: Props) {
         >
           <option value="">No book</option>
           {books.map((b) => (
-            <option key={b.id} value={b.id}>
+            <option key={b.id} value={b.id} disabled={!b.ready && b.id !== meta.book}>
               {b.title}
+              {!b.ready && ` (${readingLabel(b)})`}
             </option>
           ))}
         </select>

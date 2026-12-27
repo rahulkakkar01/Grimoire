@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { BOOK_FILES, coverUrl, type Book } from './books'
+import { BOOK_FILES, coverUrl, readingLabel, type Book } from './books'
 import { byRecent, type NoteMeta } from './library'
 import { NoteCard, type NoteActions } from './NoteCard'
 import { Icon, SureButton } from './ui'
@@ -47,11 +47,15 @@ export function BookTile({ book, notes, onOpen }: { book: Book; notes: NoteMeta[
   const review = mine.reduce((sum, n) => sum + n.review, 0)
   return (
     <button type="button" className="book-tile" onClick={() => onOpen(book.id)}>
-      <Cover book={book} />
+      <span className="slot">
+        <span className="slot-book">
+          <Cover book={book} />
+        </span>
+      </span>
       <span className="book-tile-text">
         <strong>{book.title}</strong>
         {book.author && <span>{book.author}</span>}
-        <span>{count(mine.length, 'note')}</span>
+        {book.ready ? <span>{count(mine.length, 'note')}</span> : <span className="to-review-text">{readingLabel(book)}</span>}
         {review > 0 && <span className="to-review-text">{review} to review</span>}
       </span>
     </button>
@@ -88,11 +92,13 @@ interface BookPageProps {
   onNewNote: () => void
   onEdit: () => void
   onStatus: (status: Book['status']) => void
+  onReadAgain: () => void
+  onUseAnyway: () => void
   onFile: (file: File) => Promise<void>
   onRemove: () => void
 }
 
-export function BookPage({ book, notes, actions, onNewNote, onEdit, onStatus, onFile, onRemove }: BookPageProps) {
+export function BookPage({ book, notes, actions, onNewNote, onEdit, onStatus, onReadAgain, onUseAnyway, onFile, onRemove }: BookPageProps) {
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const mine = notes.filter((n) => n.book === book.id).sort(byRecent)
@@ -105,11 +111,35 @@ export function BookPage({ book, notes, actions, onNewNote, onEdit, onStatus, on
           {book.author && <p className="book-author">{book.author}</p>}
           <p className="book-source">
             {book.kind
-              ? `Notes are checked against the text of your ${book.kind === 'text' ? 'text file' : book.kind.toUpperCase()}.`
+              ? book.ready
+                ? `Notes are checked against the text of your ${book.kind === 'text' ? 'text file' : book.kind.toUpperCase()}.${book.skipped ? ` The AI couldn't read ${count(book.skipped, 'part')} of it, but exact passages from there still work.` : ''}`
+                : 'The AI is reading the whole book, so your notes have all of it to go on. You can use the book when this is done.'
               : "There's no file for this book, so checks use what the AI knows about it. Upload it to get real quotes."}
           </p>
+          {!book.ready && (
+            <div className="reading">
+              <progress aria-label="Reading the book" value={book.progress?.[0] ?? 0} max={book.progress?.[1] ?? 1} />
+              <p role="status">
+                {readingLabel(book)}
+                {book.progress && !book.problem && `, ${book.progress[0]} of ${count(book.progress[1], 'part')}`}
+              </p>
+              {book.problem && (
+                <>
+                  <p className="form-error">{book.problem}</p>
+                  <div className="book-actions">
+                    <button type="button" className="pill" onClick={onReadAgain}>
+                      Carry on reading
+                    </button>
+                    <button type="button" className="pill" onClick={onUseAnyway}>
+                      Use it as it is
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           <div className="book-actions">
-            <button type="button" className="pill pill-main" onClick={onNewNote}>
+            <button type="button" className="pill pill-main" disabled={!book.ready} onClick={onNewNote}>
               <Icon name="plus" /> New note
             </button>
             <button type="button" className="pill" onClick={() => onStatus(book.status === 'reading' ? 'finished' : 'reading')}>

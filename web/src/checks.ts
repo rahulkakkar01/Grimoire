@@ -21,7 +21,7 @@ export interface CheckResult {
   /** False for opinions, plans and other text with no facts in it. */
   checkable?: boolean
   /** In a note about a book: whether this rests on its text, on what the AI knows about it, or on general knowledge. */
-  basis?: 'book' | 'title' | 'general' | null
+  basis?: 'book' | 'summary' | 'title' | 'general' | null
   reference?: Reference | null
 }
 

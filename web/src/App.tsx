@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BookPage, BooksPage } from './BookPages'
-import { addBook, changeBook, fetchBooks, removeBook, uploadBook, type Book } from './books'
+import { addBook, changeBook, fetchBooks, readAgain, removeBook, uploadBook, useAnyway, type Book } from './books'
 import { CommandMenu, type Command } from './CommandMenu'
 import { BookForm, NameForm, NewNoteForm, NewTaskForm } from './forms'
 import {
@@ -94,6 +94,22 @@ export function App() {
   }, [])
   const putBook = (book: Book) =>
     setBooks((old) => [...old.filter((b) => b.id !== book.id), book].sort((a, b) => b.created.localeCompare(a.created)))
+
+  // Follow books that are being read, and say when one can be used.
+  const reading = books.some((b) => !b.ready && !b.problem)
+  useEffect(() => {
+    if (!reading) return
+    const timer = setInterval(async () => {
+      const next = await fetchBooks().catch(() => null)
+      if (!next) return
+      setBooks((old) => {
+        const done = next.find((b) => b.ready && old.some((o) => o.id === b.id && !o.ready))
+        if (done) setTimeout(() => say(`${done.title} has been read. You can use it in your notes now.`))
+        return next
+      })
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [reading, say])
 
   /** Save the open note. False if it has to stay open. */
   const leaveNote = useCallback(async () => {
@@ -397,6 +413,8 @@ export function App() {
             onNewNote={newNote}
             onEdit={() => setForm({ kind: 'book', book })}
             onStatus={(status) => attempt(async () => putBook(await changeBook(book.id, { status })))}
+            onReadAgain={() => attempt(async () => putBook(await readAgain(book.id)))}
+            onUseAnyway={() => attempt(async () => putBook(await useAnyway(book.id)))}
             onFile={(file) => attempt(async () => putBook(await uploadBook(file, { book: book.id })))}
             onRemove={() => dropBook(book.id)}
           />

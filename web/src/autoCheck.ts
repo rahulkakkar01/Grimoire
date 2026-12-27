@@ -138,6 +138,10 @@ export function createAutoCheck(options: Options) {
       } else if (status === 422) {
         giveUp(batch[0].key)
         blockedUntil = Date.now() + GAP
+      } else if (status === 409) {
+        // The book is still being read. It has nothing to do with the limits, so look again soon.
+        if (!failures++ && !closed) onError(error)
+        blockedUntil = Date.now() + 10_000
       } else {
         if (!failures && !closed) onError(error)
         const wait = (status === 429 ? 60_000 : 30_000) * 2 ** failures++

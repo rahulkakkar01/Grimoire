@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { BOOK_FILES, type Book } from './books'
+import { BOOK_FILES, readingLabel, type Book } from './books'
 import { titleOf, type NoteMeta } from './library'
 import { Dialog } from './ui'
 
@@ -48,7 +48,7 @@ interface NewNoteProps {
 
 export function NewNoteForm({ books, folders, start, onCreate, onClose }: NewNoteProps) {
   const [title, setTitle] = useState('')
-  const [book, setBook] = useState(start.book ?? '')
+  const [book, setBook] = useState(books.find((b) => b.id === start.book && b.ready)?.id ?? '')
   const [folder, setFolder] = useState(start.folder ?? '')
   return (
     <Form
@@ -66,8 +66,9 @@ export function NewNoteForm({ books, folders, start, onCreate, onClose }: NewNot
         <select value={book} onChange={(e) => setBook(e.target.value)}>
           <option value="">None</option>
           {books.map((b) => (
-            <option key={b.id} value={b.id}>
+            <option key={b.id} value={b.id} disabled={!b.ready}>
               {b.title}
+              {!b.ready && ` (${readingLabel(b)})`}
             </option>
           ))}
         </select>
@@ -110,7 +111,7 @@ export function BookForm({ book, onSave, onClose }: BookFormProps) {
         <label>
           PDF, EPUB or text file
           <input type="file" className="field" accept={BOOK_FILES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          <small>It stays on this computer. Only passages that match your notes are sent to the AI.</small>
+          <small>The AI reads the whole book once before you can use it, so its text is sent to your AI provider. A long book takes several minutes.</small>
         </label>
       )}
       <label>

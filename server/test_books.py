@@ -1,5 +1,6 @@
 """Book tests: reading files, finding passages, and references that can be trusted. No AI requests."""
 
+import asyncio
 import io
 import json
 import zipfile
@@ -14,6 +15,8 @@ from PIL import Image
 import app as server
 import books
 import gemini
+import notes
+import reader
 
 client = TestClient(server.app)
 FILLER = "The garden was quiet and the days went by slowly while everyone waited for news from the coast. "
@@ -27,6 +30,9 @@ STORY = (
 def folder(monkeypatch, tmp_path):
     monkeypatch.setenv("GRIMOIRE_NOTES", str(tmp_path))
     monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(reader, "GAP", 0)
+    # Most tests aren't about reading, so books are ready at once.
+    monkeypatch.setattr(reader, "start", lambda book_id: client.post(f"/api/books/{book_id}/use"))
     return tmp_path
 
 
@@ -128,7 +134,7 @@ def test_title_only_book_can_be_changed_and_get_a_file_later():
     book = client.post("/api/books", json={"title": " Dune ", "author": "F. Herbert"}).json()
     assert book["title"] == "Dune" and book["kind"] is None
     assert client.patch(f"/api/books/{book['id']}", json={"status": "finished"}).json()["status"] == "finished"
-    assert upload(STORY, book=book["id"]).json() | {"kind": None} == book | {"status": "finished"}
+    assert upload(STORY, book=book["id"]).json() | {"kind": None} == book | {"status": "finished", "ready": False}
     assert len(client.get("/api/books").json()) == 1
 
 
@@ -192,7 +198,7 @@ def google(monkeypatch):
             text = json.dumps({"results": [verdict | {"sentence": 1} | overrides]})
             return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}]})
 
-        monkeypatch.setattr(gemini, "http_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+        monkeypatch.setattr(gemini, "http_client", lambda timeout: httpx.AsyncClient(transport=httpx.MockTransport(handle)))
         return sent
 
     return answer_with
@@ -259,3 +265,127 @@ def test_workspace_starts_with_samples_and_keeps_changes():
     assert [t["done"] for t in last["tasks"]] == [False, False, True]
     assert client.delete(f"/api/workspace/tasks/{uuid4()}").status_code == 404
     assert client.post("/api/workspace/tasks", json={"title": "  "}).status_code == 422
+
+# --- Reading the whole book ---
+
+LONG = "".join(f"\nChapter {i}\n" + FILLER * 60 + f"The keeper number {i} was called Name{i}. " for i in range(1, 41))
+
+
+@pytest.fixture
+def ai(monkeypatch):
+    """Stands in for the AI that reads. Queue errors or replies in `next`; otherwise every part gets a note."""
+    state = {"calls": [], "next": [], "sleeps": []}
+
+    async def ask(system, text, max_tokens, schema):
+        state["calls"].append(text)
+        if state["next"]:
+            reply = state["next"].pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        number = int(text.split('number="')[1].split('"')[0])
+        points = [{"section": number, "text": f"A lamplighter took over in part {len(state['calls'])}."}, {"section": 999, "text": "x"}]
+        return json.dumps({"summary": f"Summary {len(state['calls'])}.", "points": points})
+
+    async def sleep(seconds):
+        state["sleeps"].append(seconds)
+
+    monkeypatch.setattr(reader, "ask", ask)
+    monkeypatch.setattr(reader.asyncio, "sleep", sleep)
+    monkeypatch.setattr(reader, "start", lambda book_id: None)
+    monkeypatch.setattr(reader, "one_at_a_time", asyncio.Lock())
+    return state
+
+
+def shelf():
+    return client.get("/api/books").json()[0]
+
+
+def test_parts_cover_the_whole_book():
+    sections = [{"text": "a" * 70_000}, {"text": "b" * 70_000}, {"text": ""}, {"text": "c" * 250_000}, {"text": "d"}]
+    parts = reader.cut_parts(sections)
+    assert all(sum(len(t) for _, t in p) <= reader.PART for p in parts)
+    for number, section in enumerate(sections):
+        assert "".join(t for p in parts for n, t in p if n == number) == section["text"]
+
+
+def test_a_book_waits_until_it_is_read(ai):
+    book = upload(LONG).json()
+    assert book["ready"] is False
+    refused = client.post("/api/check", json={"text": "Name3 was a keeper.", "book": book["id"]})
+    assert refused.status_code == 409 and "still reading" in refused.json()["detail"]
+    asyncio.run(reader.read(book["id"]))
+    assert len(ai["calls"]) == 3 and shelf()["ready"] and shelf()["progress"] is None
+    summary, points = reader.recall(book["id"], ["Who was the lamplighter?"], "")
+    assert summary == "Summary 1.\nSummary 2.\nSummary 3."
+    assert points and all(p["section"] != 999 for p in points)
+
+
+def test_reading_goes_on_after_a_limit_and_after_a_restart(ai):
+    book = upload(LONG).json()
+    ai["next"] += [json.dumps({"summary": "One.", "points": []})]
+    ai["next"] += [server.HTTPException(429, "Limit reached.")] * reader.BUSY_TRIES
+    asyncio.run(reader.read(book["id"]))
+    assert shelf()["problem"] == "Limit reached." and shelf()["progress"] == [1, 3] and not shelf()["ready"]
+    assert ai["sleeps"][1:4] == [60, 120, 240]
+    asyncio.run(reader.read(book["id"]))
+    assert shelf()["ready"] and shelf()["problem"] is None
+    assert len(ai["calls"]) == 1 + reader.BUSY_TRIES + 2  # the first part wasn't read twice
+
+
+def test_a_part_the_ai_declines_is_skipped_and_counted(ai):
+    book = upload(LONG).json()
+    ai["next"] += [server.HTTPException(422, "Declined.")] * reader.BAD_TRIES
+    asyncio.run(reader.read(book["id"]))
+    assert shelf()["ready"] and shelf()["skipped"] == 1
+
+
+def test_a_new_file_or_a_removed_book_stops_old_reading(ai):
+    book = upload(LONG).json()
+    asyncio.run(reader.read(book["id"]))
+    assert upload(STORY, book=book["id"]).json()["ready"] is False
+    asyncio.run(reader.read(book["id"]))
+    assert reader.recall(book["id"], ["x"], "")[0] == "Summary 4."
+    client.delete(f"/api/books/{book['id']}")
+    asyncio.run(reader.read(book["id"]))
+    assert list((notes.home() / "books").iterdir()) == []
+
+
+def test_books_from_before_reading_are_picked_up(ai, monkeypatch):
+    book = upload(STORY).json()
+    path = notes.home() / "books" / f"{book['id']}.json"
+    old = {k: v for k, v in json.loads(path.read_text()).items() if k not in ("file", "ready", "progress", "problem", "skipped")}
+    path.write_text(json.dumps(old))
+    started = []
+    monkeypatch.setattr(reader, "start", started.append)
+    client.post("/api/books", json={"title": "Dune"})
+    reader.resume_all()
+    assert started == [book["id"]]
+    asyncio.run(reader.read(book["id"]))
+    assert [b["ready"] for b in client.get("/api/books").json()] == [True, True]
+
+
+def test_what_was_learned_reaches_the_check_and_finds_other_pages(ai, google):
+    book = upload(LONG).json()
+    note = {"section": 36, "text": "The lamplighter retired early."}
+    ai["next"] += [json.dumps({"summary": "All about keepers.", "points": []})] * 2
+    ai["next"] += [json.dumps({"summary": "The end.", "points": [note]})]
+    asyncio.run(reader.read(book["id"]))
+    sent = google(basis="summary")
+    assert check(book["id"], "The lamplighter retired early.")["basis"] == "summary"
+    assert "All about keepers." in sent[0] and "- The lamplighter retired early." in sent[0]
+    assert 'place="Chapter 37"' in sent[0]
+
+
+def test_slow_answers_are_tried_once_more(monkeypatch):
+    tries = []
+
+    async def send(*args):
+        tries.append(args[-1])
+        if len(tries) == 1:
+            raise server.HTTPException(504, "Gemini took too long to answer. Try again.")
+        return "Done."
+
+    monkeypatch.setattr(gemini, "send", send)
+    assert asyncio.run(gemini.generate("s", "t", 10, timeout=25, tries=2)) == "Done."
+    assert tries == [25, 25]

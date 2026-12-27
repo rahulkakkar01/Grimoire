@@ -65,6 +65,9 @@ export function CheckCard({ check, anchor, takeFocus, onReference, onReplace, on
           </button>
         </div>
       )}
+      {check.basis === 'summary' && (
+        <p className="card-quiet">From what the AI learned by reading this book. It didn't find an exact quote.</p>
+      )}
       {check.basis === 'title' && <p className="card-quiet">From what the AI knows about this book, not from its text.</p>}
       {check.basis === 'general' && <p className="card-quiet">From general knowledge. The book didn't settle it.</p>}
 

@@ -16,12 +16,24 @@ def enabled() -> bool:
     return bool(os.getenv("GEMINI_API_KEY"))
 
 
-def http_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=60.0)
+def http_client(timeout: float) -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=timeout)
 
 
-async def generate(system: str, text: str, max_tokens: int, schema: dict | None = None) -> str:
-    """Send one request and return the reply's text."""
+async def generate(
+    system: str, text: str, max_tokens: int, schema: dict | None = None, timeout: float = 60, tries: int = 1
+) -> str:
+    """Send one request and return the reply's text. More tries only help when Gemini is slow or busy."""
+    for left in reversed(range(tries)):
+        try:
+            return await send(system, text, max_tokens, schema, timeout)
+        except HTTPException as error:
+            if not left or error.status_code != 504 and "busy" not in error.detail:
+                raise
+    raise AssertionError("tries must be at least 1")
+
+
+async def send(system: str, text: str, max_tokens: int, schema: dict | None, timeout: float) -> str:
     config: dict = {"maxOutputTokens": max_tokens}
     if schema:
         config |= {"responseMimeType": "application/json", "responseJsonSchema": schema}
@@ -32,7 +44,7 @@ async def generate(system: str, text: str, max_tokens: int, schema: dict | None 
     }
     model = os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
     try:
-        async with http_client() as client:
+        async with http_client(timeout) as client:
             response = await client.post(
                 f"{API}/{model}:generateContent",
                 json=body,

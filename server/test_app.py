@@ -136,7 +136,7 @@ def google(monkeypatch):
 
     state.reply = reply
     monkeypatch.setenv("GEMINI_API_KEY", "test")
-    monkeypatch.setattr(gemini, "http_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+    monkeypatch.setattr(gemini, "http_client", lambda timeout: httpx.AsyncClient(transport=httpx.MockTransport(handle)))
     return state
 
 

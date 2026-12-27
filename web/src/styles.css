@@ -43,7 +43,7 @@
   font-family: var(--ui-font);
   line-height: 1.45;
   color: var(--ink);
-  background: var(--page);
+  background: var(--side);
 }
 
 [data-font='serif'] {

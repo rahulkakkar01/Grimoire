@@ -188,7 +188,10 @@ export function HelpPage() {
           Add a book under <strong>Books</strong>, then pick it at the top of a note. Facts are checked against the book first, with a
           quote you can open. With only a title, the AI uses what it knows about the book instead.
         </p>
-        <p>Your computer searches the book. Only a few matching passages are sent to the AI with your text.</p>
+        <p>
+          The AI reads an uploaded book once, from start to end, and keeps a summary and its main points. You can use the book when that's
+          done. Each check then uses those, plus the exact passages that match your text.
+        </p>
       </section>
       <section className="panel">
         <h2>Shortcuts</h2>

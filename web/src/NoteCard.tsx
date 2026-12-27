@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Book } from './books'
+import { readingLabel, type Book } from './books'
 import { titleOf, type Details, type NoteMeta } from './library'
 import { timeAgo } from './pages'
 import { Icon, InlineInput, Menu, SureButton } from './ui'
@@ -107,8 +107,9 @@ function NoteOptions(props: {
         <select value={note.book ?? ''} onChange={(e) => (close(), onChange({ book: e.target.value || null }))}>
           <option value="">None</option>
           {actions.books.map((book) => (
-            <option key={book.id} value={book.id}>
+            <option key={book.id} value={book.id} disabled={!book.ready && book.id !== note.book}>
               {book.title}
+              {!book.ready && ` (${readingLabel(book)})`}
             </option>
           ))}
         </select>
