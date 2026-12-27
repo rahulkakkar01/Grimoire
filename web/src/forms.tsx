@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { BOOK_FILES, readingLabel, type Book } from './books'
+import { BOOK_FILES, type Book } from './books'
 import { titleOf, type NoteMeta } from './library'
 import { Dialog } from './ui'
 
@@ -35,56 +35,6 @@ function Form(props: { title: string; action: string; busyText?: string; onSubmi
         </button>
       </form>
     </Dialog>
-  )
-}
-
-interface NewNoteProps {
-  books: Book[]
-  folders: string[]
-  start: { book?: string; folder?: string }
-  onCreate: (note: { title: string; book: string | null; folder: string | null }) => Promise<void>
-  onClose: () => void
-}
-
-export function NewNoteForm({ books, folders, start, onCreate, onClose }: NewNoteProps) {
-  const [title, setTitle] = useState('')
-  const [book, setBook] = useState(books.find((b) => b.id === start.book && b.ready)?.id ?? '')
-  const [folder, setFolder] = useState(start.folder ?? '')
-  return (
-    <Form
-      title="New note"
-      action="Start writing"
-      onSubmit={() => onCreate({ title: title.trim(), book: book || null, folder: folder || null })}
-      onClose={onClose}
-    >
-      <label>
-        Title
-        <input className="field" autoFocus maxLength={200} placeholder="Untitled note" value={title} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label>
-        Book it's about
-        <select value={book} onChange={(e) => setBook(e.target.value)}>
-          <option value="">None</option>
-          {books.map((b) => (
-            <option key={b.id} value={b.id} disabled={!b.ready}>
-              {b.title}
-              {!b.ready && ` (${readingLabel(b)})`}
-            </option>
-          ))}
-        </select>
-      </label>
-      {folders.length > 0 && (
-        <label>
-          Notebook
-          <select value={folder} onChange={(e) => setFolder(e.target.value)}>
-            <option value="">None</option>
-            {folders.map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
-        </label>
-      )}
-    </Form>
   )
 }
 

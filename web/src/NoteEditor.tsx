@@ -4,8 +4,9 @@ import { TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from 'react'
-import { ApiError, checkSentences, checkText, writeText, type WritingAction } from './api'
+import { ApiError, checkSentences, checkText, writeHeading, writeText, type WritingAction } from './api'
 import { createAutoCheck, type AutoCheck, type AutoCheckStatus, type Sentence } from './autoCheck'
+import { createAutoHeading } from './autoHeading'
 import { CheckCard } from './CheckCard'
 import {
   CheckTracking,
@@ -37,6 +38,7 @@ import { Icon, Menu } from './ui'
 
 const MAX_CHECK = 2000
 const MAX_WRITE = 60000
+const MAX_HEADING = 6000 // the start of a long note says enough
 const MARGIN_FITS = 860 // pixels
 const FADE_AFTER = 2600 // matches the fade in styles.css
 
@@ -77,6 +79,9 @@ const describeFixes = (fixes: Fix[]) =>
 
 const plainText = (editor: Editor) => editor.getText({ blockSeparator: '\n' })
 
+/** New notes start with an empty heading line, for you or the AI to fill. */
+const hasEmptyHeading = ({ state: { doc } }: Editor) => doc.firstChild?.type.name === 'heading' && !doc.firstChild.content.size
+
 export function NoteEditor(props: Props) {
   const { ref, note, meta, settings, books, onBook, leading, trailing, onSettings, onSaved, onMoved, say } = props
   const [announcement, setAnnouncement] = useState('')
@@ -99,6 +104,8 @@ export function NoteEditor(props: Props) {
   book.current = meta.book
   const auto = useRef<AutoCheck | null>(null)
   const [autoStatus, setAutoStatus] = useState<AutoCheckStatus>({ unchecked: 0, asked: 0 })
+  const isNamed = useRef(false)
+  isNamed.current = meta.name !== null
   const callbacks = useRef({ onSaved, onMoved })
   callbacks.current = { onSaved, onMoved }
   const [saver] = useState(() =>
@@ -116,6 +123,25 @@ export function NoteEditor(props: Props) {
         setSaveState(state)
         if (error) say(`This note isn't saved. ${messageOf(error)}`, true)
       },
+    }),
+  )
+
+  const [heading] = useState(() =>
+    createAutoHeading({
+      read: () => {
+        const editor = editorRef.current
+        if (!editor || editor.isDestroyed || isNamed.current || !hasEmptyHeading(editor)) return null
+        const isTypingIt = editor.state.selection.$head.index(0) === 0
+        return isTypingIt ? null : plainText(editor).trim()
+      },
+      write: (text) => writeHeading(text.slice(0, MAX_HEADING)),
+      place: (text) => {
+        const editor = editorRef.current!
+        if (editor.isDestroyed || !hasEmptyHeading(editor)) return
+        editor.view.dispatch(closeHistory(editor.state.tr).insertText(text, 1)) // its own undo step
+        setAnnouncement(`Heading added: ${text}`)
+      },
+      onError: (error) => say(`No heading was added. ${messageOf(error)}`),
     }),
   )
 
@@ -281,7 +307,13 @@ export function NoteEditor(props: Props) {
         strike: false,
         underline: false,
       }),
-      Placeholder.configure({ placeholder: 'Start writing. Select text to check it or change it with AI.' }),
+      Placeholder.configure({
+        showOnlyCurrent: false, // styles.css picks the lines that show it
+        placeholder: ({ node, pos }) =>
+          node.type.name === 'heading' ? 'Heading'
+          : pos > 0 ? 'Start writing. The AI adds a heading from your text, and you can change it.'
+          : 'Start writing. Select text to check it or change it with AI.',
+      }),
       FactCheck,
       CheckTracking.configure({ onCheck: runCheck }),
     ],
@@ -301,30 +333,36 @@ export function NoteEditor(props: Props) {
       })
       if (!note.checked) for (const { from, to } of findChecks(editor.state.doc)) markSentences(editor, from, to, true)
       fadeCorrect(editor)
+      heading.edited()
     },
     onUpdate: ({ editor, transaction }) => {
       // Undo would take back this newer edit instead.
       if (transaction.getMeta('addToHistory') !== false) setDecision(null)
       saver.changed()
       auto.current?.edited()
+      heading.edited()
       fadeCorrect(editor)
       setTyping(true)
       clearTimeout(typingTimer.current)
       typingTimer.current = window.setTimeout(() => setTyping(false), 1500)
     },
-    onSelectionUpdate: () => auto.current?.moved(),
+    onSelectionUpdate: () => {
+      auto.current?.moved()
+      heading.edited()
+    },
   })
   editorRef.current = editor
 
   useEffect(
     () => () => {
       auto.current?.close()
+      heading.close()
       clearTimeout(typingTimer.current)
       clearTimeout(hoverTimer.current)
       request.current?.abort()
       saver.close()
     },
-    [saver],
+    [saver, heading],
   )
 
   const { toReview, words } = useEditorState({

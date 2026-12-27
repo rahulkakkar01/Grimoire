@@ -188,6 +188,20 @@ def test_prettify(google):
     assert client.post("/api/prettify", json={"text": "tower 1889"}).json() == {"text": "# Tower\n- **1889**"}
 
 
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [("Who tells Frankenstein", "Who tells Frankenstein"), ('# "Who tells it."\nMore', "Who tells it"), ("Who tells it?", "Who tells it?")],
+)
+def test_heading_is_one_plain_line(google, reply, expected):
+    google.reply(reply)
+    assert client.post("/api/heading", json={"text": "A note."}).json() == {"text": expected}
+
+
+def test_empty_heading_is_an_error(google):
+    google.reply("##")
+    assert client.post("/api/heading", json={"text": "A note."}).status_code == 502
+
+
 def test_gemini_unreadable_verdict_is_an_error(google):
     google.reply("not json")
     assert check().status_code == 502

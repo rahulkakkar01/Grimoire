@@ -45,6 +45,9 @@ export const checkSentences = (sentences: string[], context: string, proofread: 
     (r) => r.results,
   )
 
+/** A heading that says what the text is about. */
+export const writeHeading = (text: string) => request<{ text: string }>('POST', '/api/heading', { text }).then((r) => r.text)
+
 export const writeText = (
   action: WritingAction,
   text: string,

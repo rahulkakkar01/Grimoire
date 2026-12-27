@@ -7,7 +7,7 @@ export function blocksToText(doc: PMNode, from: number, to: number): string {
   const inlineText = (node: PMNode) => node.textBetween(0, node.content.size, '', ' ')
 
   const visit = (node: PMNode, indent: string) => {
-    if (node.type.name === 'heading') lines.push(`${'#'.repeat(node.attrs.level)} ${inlineText(node)}`)
+    if (node.type.name === 'heading' && node.content.size) lines.push(`${'#'.repeat(node.attrs.level)} ${inlineText(node)}`)
     else if (node.isTextblock) lines.push(indent + inlineText(node))
     else {
       const ordered = node.type.name === 'orderedList'
@@ -43,7 +43,7 @@ export function toMarkdown(doc: JSONContent): string {
       })
       .join('')
   const block = (node: JSONContent): string => {
-    if (node.type === 'heading') return `${'#'.repeat(node.attrs!.level)} ${inline(node)}`
+    if (node.type === 'heading' && node.content?.length) return `${'#'.repeat(node.attrs!.level)} ${inline(node)}`
     if (node.type !== 'bulletList' && node.type !== 'orderedList') return inline(node)
     return node
       .content!.map((item, i) => {

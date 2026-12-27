@@ -184,6 +184,13 @@ export function HelpPage() {
         </p>
       </section>
       <section className="panel">
+        <h2>Headings</h2>
+        <p>
+          A new note starts with an empty heading. Type your own, or keep writing and the AI adds one from your text when you pause.
+          Change it in the note like any other text. If you don't want a heading, delete that line.
+        </p>
+      </section>
+      <section className="panel">
         <h2>Notes about a book</h2>
         <p>
           Add a book under <strong>Books</strong>, then pick it at the top of a note. Facts are checked against the book first, with a

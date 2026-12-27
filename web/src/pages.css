@@ -217,7 +217,7 @@
   height: 17px;
 }
 
-.sidebar span:not(.avatar) {
+.sidebar span {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -233,13 +233,12 @@
   font-weight: 600;
 }
 
-.profile .icon {
-  color: var(--ink-soft);
+.logo {
+  flex: none;
 }
 
-/* Stands in for the name when the sidebar is small. */
-.avatar {
-  display: none;
+.profile .icon {
+  color: var(--ink-soft);
 }
 
 .quick-search {
@@ -253,7 +252,11 @@
   font-size: 0.8125rem;
 }
 
-.profile:hover,
+/* Only the name lights up, not the logo or the row. */
+.profile:hover .profile-name {
+  color: var(--yellow);
+}
+
 .nav-item:hover,
 .quick-search:hover {
   background: var(--pencil-tint);
@@ -1532,12 +1535,8 @@ li:hover > .tile small:has(+ *),
   grid-template-columns: 84px minmax(0, 1fr);
 }
 
-.small-sidebar .sidebar :is(span:not(.avatar), kbd, .profile > .icon) {
+.small-sidebar .sidebar :is(span, kbd, .profile > .icon) {
   display: none;
-}
-
-.small-sidebar .avatar {
-  display: block;
 }
 
 .small-sidebar .sidebar :is(.nav-item, .quick-search, .profile) {
@@ -1556,11 +1555,7 @@ li:hover > .tile small:has(+ *),
     grid-template-columns: 84px minmax(0, 1fr);
   }
 
-  .avatar {
-    display: block;
-  }
-
-  .sidebar :is(span:not(.avatar), kbd, .profile > .icon) {
+  .sidebar :is(span, kbd, .profile > .icon) {
     display: none;
   }
 
@@ -1584,6 +1579,12 @@ li:hover > .tile small:has(+ *),
     background: var(--side);
   }
 
+  .phone-bar strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
   .is-focused .phone-bar {
     display: none;
   }
@@ -1602,12 +1603,8 @@ li:hover > .tile small:has(+ *),
     transition: translate 0.2s, visibility 0.2s;
   }
 
-  .small-sidebar .sidebar :is(span:not(.avatar), kbd, .profile > .icon) {
+  .small-sidebar .sidebar :is(span, kbd, .profile > .icon) {
     display: block;
-  }
-
-  .small-sidebar .avatar {
-    display: none;
   }
 
   .small-sidebar .sidebar :is(.nav-item, .quick-search, .profile) {

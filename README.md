@@ -7,6 +7,8 @@ A notebook that checks what you write. The AI finds wrong facts, fixes spelling,
   the margin: choose **Correct it** or **Keep mine**. A dotted yellow line means it can't be confirmed. Correct text turns
   green for a moment, then the colour fades. In a narrow window, open the marked text to see the explanation.
 - **Summarise, Rewrite, Expand** and **Prettify** work on the selection or the whole note, always with a preview.
+- **New note** opens a blank page straight away. When you pause, the AI fills the empty heading from your text (the
+  first 6,000 characters are sent, once). Change it in the note, or type your own first.
 - **Books:** upload a PDF, EPUB or text file, then pick the book at the top of a note. Facts are checked against the
   book first, with a quote you can open, then against general knowledge. With only a title, the AI uses what it knows
   about the book. PDFs that are scanned pictures are refused, because they have no text to search.

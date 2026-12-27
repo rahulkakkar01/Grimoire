@@ -191,6 +191,9 @@ export function InlineInput(props: { label: string; value?: string; onSave: (val
 }
 
 /** A centred form. Closes on Escape or a click outside. */
+/** The cat on a book. Drawn on a 16 pixel grid, so sizes that are multiples of 16 stay sharp. */
+export const Logo = ({ size }: { size: number }) => <img className="logo" src="/logo.svg" alt="" width={size} height={size} />
+
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => dialog.current!.showModal(), [])

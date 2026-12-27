@@ -348,6 +348,10 @@ select {
   text-align: center;
 }
 
+.loading strong {
+  font-size: 1.75rem;
+}
+
 .page {
   display: flex;
   flex-direction: column;
@@ -535,7 +539,12 @@ select {
   margin-top: 0.3em;
 }
 
-.note .is-editor-empty:first-child::before {
+.note > h1.is-empty::before {
+  opacity: 0.5;
+}
+
+/* An unfilled heading at the top, and the text line while there's nothing else. */
+.note > :is(h1.is-empty:first-child, p.is-empty:only-child, h1:first-child + p.is-empty:last-child)::before {
   content: attr(data-placeholder);
   float: left;
   height: 0;
@@ -1342,6 +1351,10 @@ select {
   .margin,
   .selection-menu {
     display: none;
+  }
+
+  .note > .is-empty::before {
+    content: none !important;
   }
 
   .sheet {

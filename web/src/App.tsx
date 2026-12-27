@@ -4,7 +4,7 @@ import { Backdrop } from './Backdrop'
 import { BookPage, BooksPage } from './BookPages'
 import { addBook, changeBook, fetchBooks, readAgain, removeBook, uploadBook, useAnyway, type Book } from './books'
 import { CommandMenu, type Command } from './CommandMenu'
-import { BookForm, NameForm, NewNoteForm, NewTaskForm } from './forms'
+import { BookForm, NameForm, NewTaskForm } from './forms'
 import {
   addFolder,
   byRecent,
@@ -35,13 +35,16 @@ import { SettingsPanel } from './SettingsPanel'
 import { Sidebar } from './Sidebar'
 import { TaskList, type TaskActions } from './Tasks'
 import { Tour } from './Tour'
-import { BackLink, IconButton } from './ui'
+import { BackLink, IconButton, Logo } from './ui'
 import { WELCOME } from './welcome'
 import { addTask, changeTask, fetchWorkspace, removeTask, saveName, saveScratch, type Workspace } from './workspace'
 
 const TOUR_DONE = 'margin.toured'
 
-type FormName = { kind: 'note'; book?: string; folder?: string } | { kind: 'book'; book: Book | null } | { kind: 'task' } | { kind: 'name' }
+type FormName = { kind: 'book'; book: Book | null } | { kind: 'task' } | { kind: 'name' }
+
+/** An empty heading, which the AI fills from the text, and a line to write on. */
+const BLANK: JSONContent = { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 } }, { type: 'paragraph' }] }
 
 const create = (doc: JSONContent) => saveNote(crypto.randomUUID(), { doc, text: textOf(doc), rev: 0 })
 
@@ -203,12 +206,24 @@ export function App() {
     }
   }
 
-  const createNote = async ({ title, book, folder }: { title: string; book: string | null; folder: string | null }) => {
-    const heading: JSONContent[] = title ? [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: title }] }] : []
-    let meta = await create({ type: 'doc', content: [...heading, { type: 'paragraph' }] })
-    if (book || folder) meta = await changeDetails(meta.id, { book, folder })
-    putMeta(meta)
-    openNote(meta.id)
+  const creating = useRef(false)
+  /** Open a blank note at once, about the book or in the notebook that's on screen. */
+  const newNote = async () => {
+    if (creating.current) return
+    creating.current = true
+    const current = library?.notes.find((n) => n.id === note?.id)
+    const wanted = page.name === 'book' ? page.id : current?.book
+    const book = books.find((b) => b.id === wanted && b.ready)?.id ?? null
+    const folder = page.name === 'notes' && page.view.kind === 'folder' ? page.view.name : null
+    // Use a note that was never written in, so opening one by mistake leaves nothing behind.
+    const unused = library?.notes.find((n) => n !== current && !n.deleted && !n.name && !n.text.trim() && !n.tags.length && !n.pinned)
+    await attempt(async () => {
+      let meta = unused ? await saveNote(unused.id, { doc: BLANK, text: textOf(BLANK), rev: unused.rev }) : await create(BLANK)
+      if (meta.book !== book || meta.folder !== folder) meta = await changeDetails(meta.id, { book, folder })
+      putMeta(meta)
+      openNote(meta.id)
+    })
+    creating.current = false
   }
 
   const changeNote = (id: string, details: Details) =>
@@ -243,15 +258,6 @@ export function App() {
   const toggleSettings = () => (setMenuOpen(false), setPanel((open) => (open === 'settings' ? null : 'settings')))
   const startTour = () => (go({ name: 'overview' }), setTouring(true))
   const act = (action: EditorAction) => () => editor.current?.run(action)
-  const newNote = () => {
-    const view = page.name === 'notes' ? page.view : null
-    setForm({
-      kind: 'note',
-      book: page.name === 'book' ? page.id : (note && library?.notes.find((n) => n.id === note.id)?.book) || undefined,
-      folder: view?.kind === 'folder' ? view.name : undefined,
-    })
-  }
-
   const inNote = Boolean(note)
   const hasSidebar = page.name !== 'note' && page.name !== 'book'
   const commands: Command[] = [
@@ -297,7 +303,7 @@ export function App() {
       : ctrl && !e.shiftKey && key === ',' ? toggleSettings
       : ctrl && !e.shiftKey && key === '.' && inNote ? act('review')
       : ctrl && e.shiftKey && key === 'f' && inNote ? () => setFocus(!focus)
-      : e.altKey && !e.ctrlKey && !e.shiftKey && e.code === 'KeyN' ? newNote
+      : e.altKey && !e.ctrlKey && !e.shiftKey && e.code === 'KeyN' && !e.repeat ? newNote
       : null
     if (action) {
       e.preventDefault()
@@ -316,6 +322,8 @@ export function App() {
   if (!library || !workspace || !shownHash.current) {
     return (
       <div className="loading" role="status">
+        <Logo size={96} />
+        <strong>Grimoire</strong>
         {loadError ? (
           <>
             <p>{loadError}</p>
@@ -478,7 +486,9 @@ export function App() {
       <div className="main" ref={main}>
         <div className="phone-bar">
           <IconButton icon="menu" label="Open the menu" onClick={() => setMenuOpen(true)} />
-          <strong>Grimoire</strong>
+          <strong>
+            <Logo size={32} /> Grimoire
+          </strong>
           <IconButton icon="search" label="Quick Search" onClick={() => setPanel('commands')} />
         </div>
         {show()}
@@ -501,9 +511,6 @@ export function App() {
           onOpenTasks={() => go({ name: 'tasks' })}
           onClose={() => setPanel(null)}
         />
-      )}
-      {form?.kind === 'note' && (
-        <NewNoteForm books={books} folders={library.folders} start={form} onCreate={createNote} onClose={() => setForm(null)} />
       )}
       {form?.kind === 'book' && <BookForm book={form.book} onSave={(details) => saveBook(form.book, details)} onClose={() => setForm(null)} />}
       {form?.kind === 'task' && (

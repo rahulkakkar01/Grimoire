@@ -1,6 +1,6 @@
 import type { Page } from './pages'
 import { ALL_NOTES } from './pages'
-import { Icon, Menu, type IconName } from './ui'
+import { Icon, Logo, Menu, type IconName } from './ui'
 
 interface Props {
   page: Page
@@ -51,7 +51,7 @@ export function Sidebar({ page, settingsOpen, onGo, onSearch, onSettings, onRena
         className="profile"
         trigger={
           <>
-            <span className="avatar">G</span>
+            <Logo size={48} />
             <span className="profile-name">Grimoire</span>
             <Icon name="updown" />
           </>
